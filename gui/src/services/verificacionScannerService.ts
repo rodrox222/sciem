@@ -16,6 +16,8 @@ export interface ResultadoEscaneo {
   mensaje: string;
   codigo?: string;
   estudiante?: {
+    id?: string;
+    id_estudiante?: string;
     nombre_completo?: string;
     codigo_sis?: string;
     ci?: string;
@@ -88,7 +90,8 @@ export async function procesarIngresoEscaneado(
   qrData: string,
   idExamen: string,
   token: string,
-  idAuxiliarActual?: string
+  idAuxiliarActual?: string,
+  soloValidar: boolean = false
 ): Promise<ResultadoEscaneo> {
   const { codigoSis, idExamenToken, idEstudianteToken, materiaToken } = extraerDatosQr(qrData);
 
@@ -139,12 +142,12 @@ export async function procesarIngresoEscaneado(
       }
 
       // Si falla la red, resuelve offline
-      return resolverOffline(idExamen, codigoSis, idExamenToken, idEstudianteToken, idAuxiliarActual, materiaToken);
+      return resolverOffline(idExamen, codigoSis, idExamenToken, idEstudianteToken, idAuxiliarActual, materiaToken, soloValidar);
     }
   }
 
   // Modo offline sin internet
-  return resolverOffline(idExamen, codigoSis, idExamenToken, idEstudianteToken, idAuxiliarActual, materiaToken);
+  return resolverOffline(idExamen, codigoSis, idExamenToken, idEstudianteToken, idAuxiliarActual, materiaToken, soloValidar);
 }
 
 async function resolverOffline(
@@ -153,7 +156,8 @@ async function resolverOffline(
   idExamenToken?: string,
   idEstudianteToken?: string,
   idAuxiliarActual?: string,
-  materiaToken?: string
+  materiaToken?: string,
+  soloValidar: boolean = false
 ): Promise<ResultadoEscaneo> {
   if (idExamenToken && idExamenToken !== idExamen) {
     return {
@@ -175,7 +179,8 @@ async function resolverOffline(
     undefined,
     idEstudianteToken,
     idAuxiliarActual,
-    materiaToken
+    materiaToken,
+    soloValidar
   );
 
   return {
@@ -186,6 +191,8 @@ async function resolverOffline(
     codigo: resOffline.codigo,
     estudiante: resOffline.estudiante
       ? {
+          id: typeof resOffline.estudiante === 'object' ? resOffline.estudiante.id_estudiante : undefined,
+          id_estudiante: typeof resOffline.estudiante === 'object' ? resOffline.estudiante.id_estudiante : undefined,
           nombre_completo: typeof resOffline.estudiante === 'string' ? resOffline.estudiante : resOffline.estudiante.nombre_completo,
           codigo_sis: codigoSis,
           ci: typeof resOffline.estudiante === 'object' ? resOffline.estudiante.ci : undefined,

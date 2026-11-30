@@ -50,6 +50,8 @@ export type ResultadoValidacionAcceso =
   | {
       estado: 'pendiente'
       codigoQr?: string
+      estudiante?: EstudianteValidado
+      mensaje?: string
     }
   | {
       estado: 'autorizado'
@@ -71,6 +73,9 @@ interface ResultadoValidacionDialogProps {
   resultado: ResultadoValidacionAcceso | null
   examen: Examen
   onClose: () => void
+  onAutorizar?: () => void
+  onRechazarSuplantacion?: () => void
+  confirmLoading?: boolean
 }
 
 interface RejectionCopy {
@@ -208,13 +213,16 @@ export function ResultadoValidacionDialog({
   resultado,
   examen,
   onClose,
+  onAutorizar,
+  onRechazarSuplantacion,
+  confirmLoading = false,
 }: ResultadoValidacionDialogProps) {
   const [imgError, setImgError] = useState(false)
   const [imgVerificacionError, setImgVerificacionError] = useState(false)
   const [fotoPerfilAuthUrl, setFotoPerfilAuthUrl] = useState<string | null>(null)
   const [fotoVerifAuthUrl, setFotoVerifAuthUrl] = useState<string | null>(null)
 
-  const studentForReset = resultado && resultado.estado !== 'pendiente' ? resultado.estudiante : undefined
+  const studentForReset = resultado?.estudiante
   const rawFotoReset = studentForReset?.fotoPerfilUrl || (studentForReset as any)?.foto_url || ''
   const rawVerifReset = studentForReset?.fotoVerificacionUrl || studentForReset?.foto_verificacion_url || ''
   const resetFotoKey = `${open}-${studentForReset?.id ?? ''}-${rawFotoReset}-${rawVerifReset}`
@@ -280,9 +288,10 @@ export function ResultadoValidacionDialog({
 
   const isAuthorized = resultado.estado === 'autorizado'
   const isRejected = resultado.estado === 'rechazado'
+  const isPendingConfirm = resultado.estado === 'pendiente' && Boolean(resultado.estudiante)
   const isDuplicate = isRejected && resultado.codigo === 'YA_INGRESO'
   const rejectionCopy = isRejected ? getRejectionCopy(resultado) : null
-  const student = resultado.estado === 'pendiente' ? undefined : resultado.estudiante
+  const student = resultado.estudiante
   const visibleNorms = examen.normas?.slice(0, 3) ?? []
   const hiddenNormCount = Math.max((examen.normas?.length ?? 0) - visibleNorms.length, 0)
 
@@ -343,7 +352,9 @@ export function ResultadoValidacionDialog({
                 ? 'Ingreso ya registrado'
                 : isRejected
                   ? 'Ingreso rechazado'
-                  : 'Código QR detectado'}
+                  : isPendingConfirm
+                    ? 'Verificar identidad'
+                    : 'Código QR detectado'}
           </DialogTitle>
           <DialogDescription className="mt-2 text-sm font-medium text-white/90">
             {isAuthorized
@@ -352,7 +363,9 @@ export function ResultadoValidacionDialog({
                 ? 'Ya existe un ingreso exitoso para este estudiante y examen.'
                 : isRejected
                   ? 'No autorice el ingreso del estudiante.'
-                  : 'Validando el código QR y la habilitación con el servidor.'}
+                  : isPendingConfirm
+                    ? 'Compara la fotografía y los datos del estudiante antes de autorizar su ingreso.'
+                    : 'Validando el código QR y la habilitación con el servidor.'}
           </DialogDescription>
         </section>
 
@@ -571,13 +584,46 @@ export function ResultadoValidacionDialog({
             isDuplicate ? 'py-3' : 'py-4'
           }`}
         >
-          <Button
-            type="button"
-            className="w-full bg-sci-blue font-bold text-white hover:opacity-90 cursor-pointer"
-            onClick={onClose}
-          >
-            Continuar escaneando
-          </Button>
+          {isPendingConfirm && onAutorizar ? (
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button
+                type="button"
+                className="flex-1 bg-emerald-600 font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                onClick={onAutorizar}
+                disabled={confirmLoading}
+              >
+                {confirmLoading ? 'Procesando...' : 'Autorizar ingreso'}
+              </Button>
+              {onRechazarSuplantacion && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  className="flex-1 bg-sci-red font-bold text-white hover:bg-sci-red/90 cursor-pointer"
+                  onClick={onRechazarSuplantacion}
+                  disabled={confirmLoading}
+                >
+                  No es la persona
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                className="cursor-pointer"
+                onClick={onClose}
+                disabled={confirmLoading}
+              >
+                Cancelar
+              </Button>
+            </div>
+          ) : (
+            <Button
+              type="button"
+              className="w-full bg-sci-blue font-bold text-white hover:opacity-90 cursor-pointer"
+              onClick={onClose}
+            >
+              Continuar escaneando
+            </Button>
+          )}
         </footer>
       </DialogContent>
     </Dialog>

@@ -152,6 +152,72 @@ class EstudianteController extends Controller
         return response()->json($estudiante);
     }
 
+    public function update(Request $request, string $id): JsonResponse
+    {
+        if (!Str::isUuid($id)) {
+            return response()->json(['message' => 'Identificador de estudiante no válido.'], 404);
+        }
+
+        $estudiante = Estudiante::find($id);
+        if (!$estudiante) {
+            return response()->json(['message' => 'Estudiante no encontrado.'], 404);
+        }
+
+        $data = $request->validate([
+            'codigo_sis'          => 'required|string|max:20',
+            'nombre'              => 'required|string|max:100',
+            'apellido_paterno'    => 'required|string|max:100',
+            'apellido_materno'    => 'nullable|string|max:100',
+            'email_institucional' => 'required|email|max:150',
+            'ci'                  => 'nullable|string|max:20',
+            'ci_extension'        => 'nullable|string|max:10',
+            'activo'              => 'sometimes|boolean',
+        ], [
+            'codigo_sis.required'          => 'El código SIS es obligatorio.',
+            'nombre.required'              => 'El nombre es obligatorio.',
+            'apellido_paterno.required'    => 'El apellido paterno es obligatorio.',
+            'email_institucional.required' => 'El correo institucional es obligatorio.',
+            'email_institucional.email'    => 'El correo institucional no tiene un formato válido.',
+        ]);
+
+        if (Estudiante::where('codigo_sis', $data['codigo_sis'])->where('id', '!=', $estudiante->id)->exists()) {
+            return response()->json([
+                'message' => 'Ya existe otro estudiante registrado con ese código SIS.',
+                'errors'  => ['codigo_sis' => ['Ya existe otro estudiante registrado con ese código SIS.']],
+            ], 422);
+        }
+
+        if (Estudiante::where('email_institucional', $data['email_institucional'])->where('id', '!=', $estudiante->id)->exists()) {
+            return response()->json([
+                'message' => 'Ya existe otro estudiante registrado con ese correo institucional.',
+                'errors'  => ['email_institucional' => ['Ya existe otro estudiante registrado con ese correo institucional.']],
+            ], 422);
+        }
+
+        $estudiante->update([
+            'codigo_sis'          => $data['codigo_sis'],
+            'nombre'              => $data['nombre'],
+            'apellido_paterno'    => $data['apellido_paterno'],
+            'apellido_materno'    => $data['apellido_materno'] ?? null,
+            'email_institucional' => $data['email_institucional'],
+            'ci'                  => array_key_exists('ci', $data) ? $data['ci'] : $estudiante->ci,
+            'ci_extension'        => array_key_exists('ci_extension', $data) ? $data['ci_extension'] : $estudiante->ci_extension,
+            'activo'              => array_key_exists('activo', $data) ? (bool) $data['activo'] : $estudiante->activo,
+        ]);
+
+        $this->registrarAuditoria($request, 'ESTUDIANTE_ACTUALIZADO', [
+            'target_type'   => 'estudiante',
+            'target_id'     => $estudiante->id,
+            'estudiante_id' => $estudiante->id,
+            'codigo_sis'    => $estudiante->codigo_sis,
+        ]);
+
+        return response()->json([
+            'message'    => 'Estudiante actualizado exitosamente.',
+            'estudiante' => $estudiante->fresh(),
+        ], 200);
+    }
+
     public function estudiantesPorExamen(Request $request, string $idExamen): JsonResponse
     {
         $examen = Examen::find($idExamen);

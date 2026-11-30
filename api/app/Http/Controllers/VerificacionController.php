@@ -22,7 +22,8 @@ class VerificacionController extends Controller
     public function verificarIngreso(Request $request, string $idExamen): JsonResponse
     {
         $request->validate([
-            'qr_data' => 'required|string',
+            'qr_data'      => 'required|string',
+            'solo_validar' => 'sometimes|boolean',
         ]);
 
         $rawQr = $request->input('qr_data');
@@ -520,6 +521,23 @@ class VerificacionController extends Controller
             ], 403);
         }
 
+        if ($request->boolean('solo_validar')) {
+            return response()->json([
+                'success'               => true,
+                'resultado'             => 'PENDIENTE_CONFIRMACION',
+                'requiere_confirmacion' => true,
+                'message'               => 'QR válido. Verifica la identidad del estudiante para autorizar su ingreso.',
+                'estudiante'            => [
+                    'id'                    => $estudiante->id,
+                    'nombre'                => trim("{$estudiante->nombre} {$estudiante->apellido_paterno} {$estudiante->apellido_materno}"),
+                    'sis'                   => $estudiante->codigo_sis,
+                    'ci'                    => $estudiante->ci,
+                    'foto_url'              => $estudiante->foto_perfil_url,
+                    'foto_verificacion_url' => $this->obtenerUrlFotoVerificacionQr($estudiante->id, $examen->id),
+                ],
+            ], 200);
+        }
+
         $ahoraIngreso = Carbon::now('America/La_Paz');
 
         try {
@@ -688,6 +706,23 @@ class VerificacionController extends Controller
             ], 403);
         }
 
+        if ($request->boolean('solo_validar')) {
+            return response()->json([
+                'success'               => true,
+                'resultado'             => 'PENDIENTE_CONFIRMACION',
+                'requiere_confirmacion' => true,
+                'message'               => 'QR válido. Verifica la identidad del estudiante para autorizar su ingreso.',
+                'estudiante'            => [
+                    'id'                    => $estudiante->id,
+                    'nombre'                => trim("{$estudiante->nombre} {$estudiante->apellido_paterno} {$estudiante->apellido_materno}"),
+                    'sis'                   => $estudiante->codigo_sis,
+                    'ci'                    => $estudiante->ci,
+                    'foto_url'              => $estudiante->foto_perfil_url,
+                    'foto_verificacion_url' => $this->obtenerUrlFotoVerificacionQr($estudiante->id, $examen->id),
+                ],
+            ], 200);
+        }
+
         $ahoraIngreso = Carbon::now('America/La_Paz');
 
         DB::transaction(function () use ($examen, $estudiante, $motivo, $ahoraIngreso, $request, $rol, $usuario) {
@@ -824,6 +859,55 @@ class VerificacionController extends Controller
             'success'          => true,
             'total_ingresados' => $asistencias->count(),
             'asistencias'      => $asistencias,
+        ], 200);
+    }
+
+    public function registrarSuplantacion(Request $request, string $idExamen): JsonResponse
+    {
+        $request->validate([
+            'id_estudiante' => 'required|uuid|exists:estudiantes,id',
+            'origen'        => 'sometimes|string|in:QR,MANUAL',
+        ]);
+
+        $examen = Examen::find($idExamen);
+        if (!$examen) {
+            return response()->json(['message' => 'La evaluación no existe.'], 404);
+        }
+
+        $usuario = $request->user();
+        $rol = \App\Services\RolOperativo::actual($request);
+        \App\Services\AccesoExamen::autorizar($request, $examen);
+
+        $estudiante = Estudiante::find($request->input('id_estudiante'));
+        if (!$estudiante) {
+            return response()->json(['message' => 'Estudiante no encontrado.'], 404);
+        }
+
+        $origen = $request->input('origen', 'QR');
+
+        $this->registrarIntentoYAuditoria(
+            $request,
+            $examen->id,
+            $estudiante->id,
+            'SUPLANTACION_IDENTIDAD',
+            $rol,
+            $usuario?->id,
+            $estudiante->codigo_sis
+        );
+
+        $this->registrarLog(
+            $examen->id,
+            $estudiante->id,
+            $estudiante->codigo_sis,
+            'RECHAZADO_SUPLANTACION',
+            'Ingreso denegado por suplantación de identidad (no coincide con el estudiante).',
+            ['origen' => $origen]
+        );
+
+        return response()->json([
+            'success'   => true,
+            'resultado' => 'RECHAZADO_SUPLANTACION',
+            'message'   => 'Intento de suplantación registrado en Intentos No Autorizados.',
         ], 200);
     }
 

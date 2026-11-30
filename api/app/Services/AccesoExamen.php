@@ -20,19 +20,31 @@ final class AccesoExamen
 
     public static function asignaciones($user)
     {
-        $legacy = $user instanceof Auxiliar;
-        $query = DB::table($legacy ? 'auxiliar_examen' : 'examen_auxiliar')
-            ->where('id_auxiliar', $user->id);
+        $tablaAuxiliar = DB::getSchemaBuilder()->hasTable('examen_auxiliares')
+            ? 'examen_auxiliares'
+            : 'examen_auxiliar';
 
-        return $legacy ? $query : $query->where('estado', 'Activo');
+        return DB::table($tablaAuxiliar)
+            ->where('id_auxiliar', $user->id)
+            ->whereIn('estado', ['Activo', 'Aceptada']);
     }
 
     public static function permite(Request $request, Examen $examen, bool $auxiliar = true): bool
     {
+        $user = $request->user();
+
         return match (RolOperativo::actual($request)) {
             'admin' => true,
-            'docente' => (string) $examen->id_docente === (string) $request->user()->id,
-            'auxiliar' => $auxiliar && self::asignaciones($request->user())->where('id_examen', $examen->id)->exists(),
+            'docente' => (string) $examen->id_docente === (string) $user->id,
+            'auxiliar' => $auxiliar && (
+                self::asignaciones($user)->where('id_examen', $examen->id)->exists()
+                || ($user instanceof Auxiliar
+                    && DB::getSchemaBuilder()->hasTable('auxiliar_examen')
+                    && DB::table('auxiliar_examen')
+                        ->where('id_auxiliar', $user->id)
+                        ->where('id_examen', $examen->id)
+                        ->exists())
+            ),
             default => false,
         };
     }

@@ -82,6 +82,13 @@ const renderTipoIntentoBadge = (tipo: string) => {
           QR inválido
         </span>
       )
+    case 'SUPLANTACION_IDENTIDAD':
+    case 'RECHAZADO_SUPLANTACION':
+      return (
+        <span className="inline-flex rounded-full border border-red-600/30 bg-red-600/10 px-2 py-1 text-[10px] font-bold text-red-700">
+          Suplantación de identidad
+        </span>
+      )
     case 'EXAMEN_FINALIZADO':
     case 'HORARIO_EXPIRADO':
     case 'RECHAZADO_EXAMEN_CONCLUIDO':

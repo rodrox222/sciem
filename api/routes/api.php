@@ -224,6 +224,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('estudiantes/buscar', [EstudianteController::class, 'buscar']);
         Route::get('estudiantes/{identificador}', [EstudianteController::class, 'show']);
         Route::middleware('role:admin,administrador,docente')->group(function () {
+            Route::put('estudiantes/{id}', [EstudianteController::class, 'update']);
             Route::patch('estudiantes/{id}/toggle-auxiliar', [EstudianteController::class, 'toggleAuxiliar']);
         });
     });
@@ -257,6 +258,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('role:admin,administrador,docente,auxiliar')->group(function () {
         Route::post('examenes/{id}/verificar-ingreso', [VerificacionController::class, 'verificarIngreso']);
         Route::post('/examenes/{id}/registro-manual', [VerificacionController::class, 'registrarIngresoManual']);
+        Route::post('examenes/{id}/suplantacion', [VerificacionController::class, 'registrarSuplantacion']);
     });
 
     // --- HU 15: REGISTRO Y CONSULTA DE EXPULSIONES ---
@@ -343,7 +345,7 @@ Route::middleware('auth:sanctum')->group(function () {
 // Middleware dinámicos por patrón de rutas
 foreach (Route::getRoutes() as $route) {
     if (in_array('POST', $route->methods()) || in_array('PATCH', $route->methods()) || in_array('DELETE', $route->methods())) {
-        if (preg_match('~^api/examenes/\{id\}/(verificar-ingreso|registro-manual|sincronizar-asistencias|expulsiones)(/.*)?$~', $route->uri())) {
+        if (preg_match('~^api/examenes/\{id\}/(verificar-ingreso|registro-manual|sincronizar-asistencias|expulsiones|suplantacion)(/.*)?$~', $route->uri())) {
             $route->middleware(\App\Http\Middleware\OperacionExamen::class);
         }
     }

@@ -19,8 +19,10 @@ import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 import {
   ResultadoValidacionDialog,
+  type EstudianteValidado,
   type ResultadoValidacionAcceso,
 } from '@/components/examenes/ResultadoValidacionDialog'
+import { registrarSuplantacionOffline } from '@/db/offlineStorage'
 import { api, ApiError } from '@/services/api'
 import { apiUrl } from '@/services/apiUrl'
 import {
@@ -59,6 +61,7 @@ export interface EstudianteVerificadoPayload {
 
 interface VerificationResponse {
   success?: boolean
+  requiere_confirmacion?: boolean
   message: string
   resultado: string
   estudiante?: EstudianteVerificadoPayload
@@ -306,6 +309,12 @@ export function DetalleEscanerTab({ exam }: { exam: Examen }) {
   const [roster, setRoster] = useState<EstudianteRosterExtendido[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [manualLoading, setManualLoading] = useState(false)
+  const [confirmLoading, setConfirmLoading] = useState(false)
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    tipo: 'qr' | 'manual'
+    qrData?: string
+    estudiante: EstudianteValidado
+  } | null>(null)
 
   const isPausedRef = useRef(false)
   const scannerInstanceRef = useRef<Html5Qrcode | null>(null)
@@ -370,7 +379,7 @@ export function DetalleEscanerTab({ exam }: { exam: Examen }) {
       // Función auxiliar para resolver con el motor offline de Dexie
       const ejecutarOffline = async () => {
         try {
-          const resOffline = await procesarIngresoEscaneado(decodedText, exam.id, token)
+          const resOffline = await procesarIngresoEscaneado(decodedText, exam.id, token, undefined, true)
 
           if (resOffline.success) {
             const stOffline = (resOffline.estudiante || {}) as EstudianteVerificadoPayload
@@ -381,18 +390,25 @@ export function DetalleEscanerTab({ exam }: { exam: Examen }) {
                 (stOffline.codigo_sis && r.codigo_sis === stOffline.codigo_sis)
             )
 
-            setValidationResult({
-              estado: 'autorizado',
-              estudiante: {
-                nombreCompleto: stOffline.nombre_completo || stRoster?.nombre_completo,
-                codigoSis: stOffline.codigo_sis || stRoster?.codigo_sis,
-                ci: (stOffline.ci ?? stRoster?.ci) ?? undefined,
-                ciExtension: (stOffline.ci_extension ?? stRoster?.ci_extension) ?? '',
-                fotoPerfilUrl: (stOffline.foto_perfil_url ?? stRoster?.foto_perfil_url) ?? null,
-              },
-              horaIngreso: resOffline.detalles?.hora_ingreso || new Date().toLocaleTimeString(),
+            const estudiantePendiente: EstudianteValidado = {
+              id: stOffline.id || stRoster?.id,
+              nombreCompleto: stOffline.nombre_completo || stRoster?.nombre_completo,
+              codigoSis: stOffline.codigo_sis || stRoster?.codigo_sis,
+              ci: (stOffline.ci ?? stRoster?.ci) ?? undefined,
+              ciExtension: (stOffline.ci_extension ?? stRoster?.ci_extension) ?? '',
+              fotoPerfilUrl: (stOffline.foto_perfil_url ?? stOffline.foto_url ?? stRoster?.foto_perfil_url) ?? null,
+            }
+
+            setPendingConfirm({
+              tipo: 'qr',
+              qrData: decodedText,
+              estudiante: estudiantePendiente,
             })
-            void loadAsistencias()
+            setValidationResult({
+              estado: 'pendiente',
+              estudiante: estudiantePendiente,
+              mensaje: resOffline.mensaje,
+            })
           } else {
             const codigoError = resOffline.codigo || resOffline.detalles?.codigo
 
@@ -420,7 +436,7 @@ export function DetalleEscanerTab({ exam }: { exam: Examen }) {
       try {
         const res = await api.post<VerificationResponse>(
           `/examenes/${exam.id}/verificar-ingreso`,
-          { qr_data: decodedText }
+          { qr_data: decodedText, solo_validar: true }
         )
 
         const stOnline = res.estudiante || {}
@@ -431,25 +447,40 @@ export function DetalleEscanerTab({ exam }: { exam: Examen }) {
             r.codigo_sis === (stOnline.codigo_sis || stOnline.sis)
         )
 
-        setValidationResult({
-          estado: 'autorizado',
-          estudiante: {
-            id: stOnline.id || stRoster?.id,
-            nombreCompleto:
-              stOnline.nombre_completo || stOnline.nombre || stRoster?.nombre_completo,
-            codigoSis: stOnline.codigo_sis || stOnline.sis || stRoster?.codigo_sis,
-            ci: (stOnline.ci ?? stRoster?.ci) ?? undefined,
-            ciExtension: (stOnline.ci_extension ?? stRoster?.ci_extension) ?? '',
-            fotoPerfilUrl:
-              stOnline.foto_perfil_url ||
-              stOnline.foto_url ||
-              stRoster?.foto_perfil_url ||
-              null,
-            fotoVerificacionUrl: stOnline.foto_verificacion_url ?? null,
-          },
-          horaIngreso: res.detalles?.hora_ingreso || new Date().toLocaleTimeString(),
-        })
-        void loadAsistencias()
+        const estudianteValidado: EstudianteValidado = {
+          id: stOnline.id || stRoster?.id,
+          nombreCompleto:
+            stOnline.nombre_completo || stOnline.nombre || stRoster?.nombre_completo,
+          codigoSis: stOnline.codigo_sis || stOnline.sis || stRoster?.codigo_sis,
+          ci: (stOnline.ci ?? stRoster?.ci) ?? undefined,
+          ciExtension: (stOnline.ci_extension ?? stRoster?.ci_extension) ?? '',
+          fotoPerfilUrl:
+            stOnline.foto_perfil_url ||
+            stOnline.foto_url ||
+            stRoster?.foto_perfil_url ||
+            null,
+          fotoVerificacionUrl: stOnline.foto_verificacion_url ?? null,
+        }
+
+        if (res.requiere_confirmacion || res.resultado === 'PENDIENTE_CONFIRMACION') {
+          setPendingConfirm({
+            tipo: 'qr',
+            qrData: decodedText,
+            estudiante: estudianteValidado,
+          })
+          setValidationResult({
+            estado: 'pendiente',
+            estudiante: estudianteValidado,
+            mensaje: res.message,
+          })
+        } else {
+          setValidationResult({
+            estado: 'autorizado',
+            estudiante: estudianteValidado,
+            horaIngreso: res.detalles?.hora_ingreso || new Date().toLocaleTimeString(),
+          })
+          void loadAsistencias()
+        }
         setShowModal(true)
       } catch (error: any) {
         const tieneRespuestaDelServidor = Boolean(error?.status && error.status >= 400)
@@ -469,36 +500,201 @@ export function DetalleEscanerTab({ exam }: { exam: Examen }) {
     [exam.id, token, loadAsistencias, roster]
   )
 
-  // Ingreso Manual Asistido sin QR
-  const handleIngresoManual = async (student: EstudianteRosterExtendido) => {
-    setManualLoading(true)
-    setValidationResult({ estado: 'pendiente' })
+  // Ingreso Manual Asistido sin QR (paso 1: previsualizar datos y fotos para confirmar)
+  const handleIngresoManual = (student: EstudianteRosterExtendido) => {
+    const estudianteManual: EstudianteValidado = {
+      id: student.id,
+      nombreCompleto: student.nombre_completo,
+      codigoSis: student.codigo_sis,
+      ci: student.ci ?? undefined,
+      ciExtension: student.ci_extension ?? '',
+      fotoPerfilUrl: student.foto_perfil_url ?? null,
+    }
+    setPendingConfirm({
+      tipo: 'manual',
+      estudiante: estudianteManual,
+    })
+    setValidationResult({
+      estado: 'pendiente',
+      estudiante: estudianteManual,
+    })
     setShowModal(true)
+  }
+
+  const handleConfirmarAutorizacion = async () => {
+    if (!pendingConfirm) return
+    setConfirmLoading(true)
 
     try {
-      const response = await api.post<VerificationResponse>(
-        `/examenes/${exam.id}/registro-manual`,
-        { id_estudiante: student.id, motivo: 'Autorizado manualmente desde panel' }
-      )
-
-      setValidationResult({
-        estado: 'autorizado',
-        estudiante: {
-          id: student.id,
-          nombreCompleto: student.nombre_completo,
-          codigoSis: student.codigo_sis,
-          ci: student.ci ?? undefined,
-          ciExtension: student.ci_extension ?? '',
-          fotoPerfilUrl: student.foto_perfil_url ?? null,
-        },
-        horaIngreso: response.detalles?.hora_ingreso || new Date().toLocaleTimeString(),
-      })
-      setSearchQuery('')
-      void loadAsistencias()
+      if (pendingConfirm.tipo === 'qr' && pendingConfirm.qrData) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          const resOffline = await procesarIngresoEscaneado(
+            pendingConfirm.qrData,
+            exam.id,
+            token,
+            undefined,
+            false
+          )
+          if (resOffline.success) {
+            setValidationResult({
+              estado: 'autorizado',
+              estudiante: pendingConfirm.estudiante,
+              horaIngreso: resOffline.detalles?.hora_ingreso || new Date().toLocaleTimeString(),
+            })
+            void loadAsistencias()
+          } else {
+            setValidationResult(
+              mapOfflineResultToDialog({
+                codigo: resOffline.codigo || resOffline.detalles?.codigo,
+                mensaje: resOffline.mensaje,
+                estudiante: resOffline.estudiante,
+                detalles: resOffline.detalles,
+              })
+            )
+          }
+        } else {
+          try {
+            const res = await api.post<VerificationResponse>(
+              `/examenes/${exam.id}/verificar-ingreso`,
+              { qr_data: pendingConfirm.qrData, solo_validar: false }
+            )
+            setValidationResult({
+              estado: 'autorizado',
+              estudiante: pendingConfirm.estudiante,
+              horaIngreso: res.detalles?.hora_ingreso || new Date().toLocaleTimeString(),
+            })
+            void loadAsistencias()
+          } catch (error) {
+            if (error instanceof ApiError && error.status >= 400) {
+              setValidationResult(mapVerificationError(error))
+            } else {
+              const resOffline = await procesarIngresoEscaneado(
+                pendingConfirm.qrData,
+                exam.id,
+                token,
+                undefined,
+                false
+              )
+              if (resOffline.success) {
+                setValidationResult({
+                  estado: 'autorizado',
+                  estudiante: pendingConfirm.estudiante,
+                  horaIngreso: resOffline.detalles?.hora_ingreso || new Date().toLocaleTimeString(),
+                })
+                void loadAsistencias()
+              } else {
+                setValidationResult(
+                  mapOfflineResultToDialog({
+                    codigo: resOffline.codigo || resOffline.detalles?.codigo,
+                    mensaje: resOffline.mensaje,
+                    estudiante: resOffline.estudiante,
+                    detalles: resOffline.detalles,
+                  })
+                )
+              }
+            }
+          }
+        }
+      } else {
+        setManualLoading(true)
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          const resOffline = await procesarIngresoEscaneado(
+            pendingConfirm.estudiante.codigoSis || '',
+            exam.id,
+            token,
+            undefined,
+            false
+          )
+          if (resOffline.success) {
+            setValidationResult({
+              estado: 'autorizado',
+              estudiante: pendingConfirm.estudiante,
+              horaIngreso: resOffline.detalles?.hora_ingreso || new Date().toLocaleTimeString(),
+            })
+            setSearchQuery('')
+            void loadAsistencias()
+          } else {
+            setValidationResult(
+              mapOfflineResultToDialog({
+                codigo: resOffline.codigo || resOffline.detalles?.codigo,
+                mensaje: resOffline.mensaje,
+                estudiante: resOffline.estudiante,
+                detalles: resOffline.detalles,
+              })
+            )
+          }
+        } else {
+          const response = await api.post<VerificationResponse>(
+            `/examenes/${exam.id}/registro-manual`,
+            {
+              id_estudiante: pendingConfirm.estudiante.id,
+              motivo: 'Autorizado manualmente desde panel',
+            }
+          )
+          setValidationResult({
+            estado: 'autorizado',
+            estudiante: pendingConfirm.estudiante,
+            horaIngreso: response.detalles?.hora_ingreso || new Date().toLocaleTimeString(),
+          })
+          setSearchQuery('')
+          void loadAsistencias()
+        }
+      }
+      setPendingConfirm(null)
     } catch (error) {
       setValidationResult(mapVerificationError(error))
+      setPendingConfirm(null)
     } finally {
+      setConfirmLoading(false)
       setManualLoading(false)
+    }
+  }
+
+  const handleRechazarSuplantacion = async () => {
+    if (!pendingConfirm) return
+    setConfirmLoading(true)
+
+    const estudianteActual = pendingConfirm.estudiante
+    const origen = pendingConfirm.tipo === 'qr' ? 'QR' : 'MANUAL'
+
+    try {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        await registrarSuplantacionOffline(
+          exam.id,
+          estudianteActual.id,
+          estudianteActual.codigoSis || 'DESCONOCIDO'
+        )
+      } else {
+        try {
+          await api.post(`/examenes/${exam.id}/suplantacion`, {
+            id_estudiante: estudianteActual.id,
+            origen,
+          })
+        } catch (err) {
+          if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+            throw err
+          }
+          await registrarSuplantacionOffline(
+            exam.id,
+            estudianteActual.id,
+            estudianteActual.codigoSis || 'DESCONOCIDO'
+          )
+        }
+      }
+
+      setValidationResult({
+        estado: 'rechazado',
+        codigo: 'ERROR_VALIDACION',
+        motivo:
+          'Ingreso denegado por suplantación de identidad. Se registró en Intentos No Autorizados sin marcar asistencia al estudiante.',
+        estudiante: estudianteActual,
+      })
+      setPendingConfirm(null)
+    } catch (error) {
+      setValidationResult(mapVerificationError(error))
+      setPendingConfirm(null)
+    } finally {
+      setConfirmLoading(false)
     }
   }
 
@@ -558,6 +754,8 @@ export function DetalleEscanerTab({ exam }: { exam: Examen }) {
   const handleCloseModal = () => {
     setShowModal(false)
     setValidationResult(null)
+    setPendingConfirm(null)
+    setConfirmLoading(false)
 
     setTimeout(() => {
       isPausedRef.current = false
@@ -874,6 +1072,9 @@ export function DetalleEscanerTab({ exam }: { exam: Examen }) {
         resultado={validationResult}
         examen={exam}
         onClose={handleCloseModal}
+        onAutorizar={() => void handleConfirmarAutorizacion()}
+        onRechazarSuplantacion={() => void handleRechazarSuplantacion()}
+        confirmLoading={confirmLoading}
       />
     </>
   )
