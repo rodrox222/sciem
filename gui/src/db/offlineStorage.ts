@@ -22,10 +22,10 @@ export interface ExamenOfflineInfo {
   nombre: string
   id_materia?: string | null
   materia?: string | null
-  id_aula?: string | null     
-  aula_nombre?: string | null    
+  id_aula?: string | null
+  aula_nombre?: string | null
   id_docente?: string | null
-  docente_nombre?: string | null   
+  docente_nombre?: string | null
   fecha: string
   hora_ini?: string | null
   hora_fin?: string | null
@@ -36,7 +36,7 @@ export interface ExamenModificadoOffline {
   id_examen: string
   nombre?: string
   id_materia?: string | null
-  id_aula?: string | null  
+  id_aula?: string | null
   id_docente?: string | null
   fecha?: string
   hora_ini?: string | null
@@ -75,6 +75,7 @@ export interface AsistenciaOffline {
 }
 
 export interface EstudianteEscaneadoInfo {
+  id_estudiante?: string
   nombre_completo: string
   codigo_sis?: string
   ci?: string
@@ -149,7 +150,7 @@ export async function guardarPadronLocal(
     .equals(idExamen)
     .filter((a) => a.resultado === 'PERMITIDO')
     .toArray()
-  
+
   const sisIngresados = new Set(asistenciasLocales.map((a) => a.codigo_sis))
 
   await db.estudiantes.where('id_examen').equals(idExamen).delete()
@@ -159,24 +160,24 @@ export async function guardarPadronLocal(
   if (infoExamen) {
     const modPendiente = await db.examenes_modificados.get(idExamen)
 
-    const idAulaFinal = modPendiente?.id_aula 
-      || (infoExamen as any).id_aula 
-      || (infoExamen as any).aula?.id 
+    const idAulaFinal = modPendiente?.id_aula
+      || (infoExamen as any).id_aula
+      || (infoExamen as any).aula?.id
       || null
 
-    const aulaNombreFinal = (infoExamen as any).aula_nombre 
-      || (infoExamen as any).aula?.nombre 
+    const aulaNombreFinal = (infoExamen as any).aula_nombre
+      || (infoExamen as any).aula?.nombre
       || null
 
-    const idDocenteFinal = modPendiente?.id_docente 
-      || (infoExamen as any).id_docente 
-      || (infoExamen as any).docente?.id 
+    const idDocenteFinal = modPendiente?.id_docente
+      || (infoExamen as any).id_docente
+      || (infoExamen as any).docente?.id
       || null
 
     const docenteNombreFinal = (infoExamen as any).docente_nombre
-      || ((infoExamen as any).docente 
-            ? `${(infoExamen as any).docente.nombre || ''} ${(infoExamen as any).docente.apellido_paterno || ''}`.trim()
-            : null)
+      || ((infoExamen as any).docente
+        ? `${(infoExamen as any).docente.nombre || ''} ${(infoExamen as any).docente.apellido_paterno || ''}`.trim()
+        : null)
 
     await db.examenes.put({
       id_examen: idExamen,
@@ -184,9 +185,9 @@ export async function guardarPadronLocal(
       id_materia: (infoExamen as any).id_materia || null,
       materia: infoExamen.materia || null,
       id_aula: idAulaFinal,
-      aula_nombre: aulaNombreFinal,         
+      aula_nombre: aulaNombreFinal,
       id_docente: idDocenteFinal,
-      docente_nombre: docenteNombreFinal,     
+      docente_nombre: docenteNombreFinal,
       fecha: modPendiente?.fecha || infoExamen.fecha || new Date().toISOString().slice(0, 10),
       hora_ini: modPendiente?.hora_ini || infoExamen.hora_ini,
       hora_fin: modPendiente?.hora_fin || infoExamen.hora_fin,
@@ -249,12 +250,12 @@ export async function actualizarExamenOffline(
   rolUsuario?: string
 ): Promise<void> {
   let rol = (rolUsuario || localStorage.getItem('user_role') || '').toLowerCase()
-  
+
   if (!rol) {
     try {
       const userObj = JSON.parse(localStorage.getItem('auth_user') || '{}')
       rol = (userObj.rol || userObj.tipo_usuario || '').toLowerCase()
-    } catch {}
+    } catch { }
   }
 
   // Permitir a docente, admin y responsable guardar cambios
@@ -301,7 +302,8 @@ export async function validarQrOffline(
   _expiraAt?: number,
   idEstudianteToken?: string,
   idAuxiliarActual?: string,
-  materiaToken?: string
+  materiaToken?: string,
+  soloValidar: boolean = false
 ): Promise<{
   acceso: boolean
   mensaje: string
@@ -433,6 +435,7 @@ export async function validarQrOffline(
   }
 
   const datosEstudianteRespuesta: EstudianteEscaneadoInfo = {
+    id_estudiante: estudiante.id_estudiante,
     nombre_completo: `${estudiante.nombre} ${estudiante.apellido_paterno} ${estudiante.apellido_materno || ''}`.trim(),
     codigo_sis: estudiante.codigo_sis,
     ci: `${estudiante.ci} ${estudiante.ci_extension || ''}`.trim(),
@@ -508,6 +511,18 @@ export async function validarQrOffline(
     }
   }
 
+  if (soloValidar) {
+    return {
+      acceso: true,
+      codigo: 'PENDIENTE_CONFIRMACION',
+      mensaje: 'QR válido. Verifica la identidad del estudiante para autorizar su ingreso.',
+      estudiante: datosEstudianteRespuesta,
+      detalles: {
+        requiere_confirmacion: true,
+      },
+    }
+  }
+
   // 8. ACCESO PERMITIDO
   await db.asistencias_pendientes.add({
     id_examen: idExamen,
@@ -539,6 +554,23 @@ export async function validarQrOffline(
       fecha_ingreso: new Date(timestamp).toLocaleDateString(),
     },
   }
+}
+
+export async function registrarSuplantacionOffline(
+  idExamen: string,
+  idEstudiante: string | undefined,
+  codigoSis: string
+): Promise<void> {
+  await db.asistencias_pendientes.add({
+    id_examen: idExamen,
+    id_estudiante: idEstudiante,
+    codigo_sis: String(codigoSis || 'DESCONOCIDO').trim() || 'DESCONOCIDO',
+    fecha_ingreso: new Date().toISOString(),
+    resultado: 'DENEGADO',
+    motivo: 'SUPLANTACION_IDENTIDAD',
+    sincronizado: false,
+  })
+  notificarCambioOffline()
 }
 
 export async function obtenerEstudiantesOffline(idExamen: string, idAuxiliar?: string): Promise<EstudianteOffline[]> {

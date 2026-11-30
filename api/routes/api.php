@@ -39,18 +39,6 @@ Route::get('noticias', [NoticiaController::class, 'index']);
 Route::get('gestiones', [GestionController::class, 'index']);
 Route::get('gestiones/activa', [GestionController::class, 'activa']);
 
-Route::get('/descargar-apk', function () {
-    $path = storage_path('apk/sci.apk');
-
-    if (!file_exists($path)) {
-        return response()->json(['message' => 'El archivo APK no está disponible.'], 404);
-    }
-
-    return response()->download($path, 'SCI_Control_Ingreso.apk', [
-        'Content-Type' => 'application/vnd.android.package-archive',
-    ]);
-});
-
 // Comprobación ligera de conectividad para el temporizador de sesión.
 Route::get('health', fn () => response()->noContent());
 
@@ -236,6 +224,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('estudiantes/buscar', [EstudianteController::class, 'buscar']);
         Route::get('estudiantes/{identificador}', [EstudianteController::class, 'show']);
         Route::middleware('role:admin,administrador,docente')->group(function () {
+            Route::put('estudiantes/{id}', [EstudianteController::class, 'update']);
             Route::patch('estudiantes/{id}/toggle-auxiliar', [EstudianteController::class, 'toggleAuxiliar']);
         });
     });
@@ -269,6 +258,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('role:admin,administrador,docente,auxiliar')->group(function () {
         Route::post('examenes/{id}/verificar-ingreso', [VerificacionController::class, 'verificarIngreso']);
         Route::post('/examenes/{id}/registro-manual', [VerificacionController::class, 'registrarIngresoManual']);
+        Route::post('examenes/{id}/suplantacion', [VerificacionController::class, 'registrarSuplantacion']);
     });
 
     // --- HU 15: REGISTRO Y CONSULTA DE EXPULSIONES ---
@@ -355,7 +345,7 @@ Route::middleware('auth:sanctum')->group(function () {
 // Middleware dinámicos por patrón de rutas
 foreach (Route::getRoutes() as $route) {
     if (in_array('POST', $route->methods()) || in_array('PATCH', $route->methods()) || in_array('DELETE', $route->methods())) {
-        if (preg_match('~^api/examenes/\{id\}/(verificar-ingreso|registro-manual|sincronizar-asistencias|expulsiones)(/.*)?$~', $route->uri())) {
+        if (preg_match('~^api/examenes/\{id\}/(verificar-ingreso|registro-manual|sincronizar-asistencias|expulsiones|suplantacion)(/.*)?$~', $route->uri())) {
             $route->middleware(\App\Http\Middleware\OperacionExamen::class);
         }
     }
