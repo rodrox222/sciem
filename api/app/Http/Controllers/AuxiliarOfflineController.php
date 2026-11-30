@@ -233,10 +233,15 @@ class AuxiliarOfflineController extends Controller
                         continue;
                     }
 
+                    $ahoraServidor = Carbon::now('America/La_Paz');
+                    if ($fechaIngreso->gt($ahoraServidor) && $fechaIngreso->lte($ahoraServidor->copy()->addMinutes(5))) {
+                        $fechaIngreso = $ahoraServidor;
+                    }
+
                     if (!$inscripcion || strcasecmp($inscripcion->estado, 'Habilitado') !== 0
                         || \App\Models\Expulsion::where('id_examen', $idExamen)->where('id_estudiante', $estudiante->id)->exists()
                         || !\App\Services\AccesoExamen::enHorario($examen, \Carbon\CarbonImmutable::instance($fechaIngreso))
-                        || $fechaIngreso->isFuture()) {
+                        || $fechaIngreso->gt($ahoraServidor->copy()->addMinutes(5))) {
                         $motivoRechazo = 'Ingreso no conciliable: inhabilitado, expulsado u horario inválido.';
                         $errores[] = [
                             'codigo_sis' => $codigoSis,
@@ -383,13 +388,14 @@ class AuxiliarOfflineController extends Controller
                     $tipoIntento = substr(trim($item['motivo'] ?? 'NO_INSCRITO'), 0, 30);
 
                     $resultadoLog = match ($tipoIntento) {
-                        'INHABILITADO'        => 'RECHAZADO_INHABILITADO',
-                        'REINGRESO_DUPLICADO' => 'RECHAZADO_YA_INGRESO',
-                        'NO_ASIGNADO'         => 'RECHAZADO_NO_ASIGNADO',
+                        'INHABILITADO'           => 'RECHAZADO_INHABILITADO',
+                        'REINGRESO_DUPLICADO'    => 'RECHAZADO_YA_INGRESO',
+                        'NO_ASIGNADO'            => 'RECHAZADO_NO_ASIGNADO',
+                        'SUPLANTACION_IDENTIDAD' => 'RECHAZADO_SUPLANTACION',
                         'NO_REGISTRADO',
                         'QR_INVALIDO',
-                        'HORARIO_EXPIRADO'    => 'ERROR_DATOS_INVALIDOS',
-                        default               => 'RECHAZADO_NO_INSCRITO',
+                        'HORARIO_EXPIRADO'       => 'ERROR_DATOS_INVALIDOS',
+                        default                  => 'RECHAZADO_NO_INSCRITO',
                     };
 
                     try {
@@ -491,9 +497,9 @@ class AuxiliarOfflineController extends Controller
                 'modulo'            => $modulo,
                 'accion'            => $accion,
                 'ip_origen'         => request()->ip() ?? '127.0.0.1',
-                'user_agent'        => request()->userAgent() ?? 'App',
+                'user_agent'        => substr((string) (request()->userAgent() ?? 'App'), 0, 255),
                 'detalles'          => $detalles,
-                'created_at'        => now('America/La_Paz'),
+                'created_at'        => now(),
             ]);
         } catch (\Exception $e) {
             \Log::warning("Error log_auditoria en sincronización ({$accion}): " . $e->getMessage());

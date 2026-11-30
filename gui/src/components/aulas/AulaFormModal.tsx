@@ -142,45 +142,23 @@ export function AulaFormModal({
               )}
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5 text-left">
-                <Label htmlFor="aula-capacidad" className="text-xs font-semibold">
-                  Capacidad *
-                </Label>
-                <Input
-                  id="aula-capacidad"
-                  type="number"
-                  onWheel={(event) => event.currentTarget.blur()}
-                  min="1"
-                  max="32767"
-                  value={form.capacidad}
-                  onChange={(event) => setField('capacidad', event.target.value)}
-                  placeholder="Ej. 52"
-                  className={`h-11 ${fieldErrors.capacidad ? 'border-sci-red' : ''}`}
-                />
-                {fieldErrors.capacidad && (
-                  <p className="text-xs text-sci-red font-medium">{fieldErrors.capacidad}</p>
-                )}
-              </div>
-
-              {editando && (
-                <div className="space-y-1.5 text-left">
-                  <Label htmlFor="aula-estado" className="text-xs font-semibold">
-                    Estado *
-                  </Label>
-                  <select
-                    id="aula-estado"
-                    value={form.estado}
-                    onChange={(event) =>
-                      setField('estado', event.target.value as AulaEstado)
-                    }
-                    className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-sci-blue/20"
-                  >
-                    <option value="Disponible">Disponible</option>
-                    <option value="Mantenimiento">Mantenimiento</option>
-                    <option value="Ocupada">Ocupada</option>
-                  </select>
-                </div>
+            <div className="space-y-1.5 text-left">
+              <Label htmlFor="aula-capacidad" className="text-xs font-semibold">
+                Capacidad *
+              </Label>
+              <Input
+                id="aula-capacidad"
+                type="number"
+                onWheel={(event) => event.currentTarget.blur()}
+                min="1"
+                max="32767"
+                value={form.capacidad}
+                onChange={(event) => setField('capacidad', event.target.value)}
+                placeholder="Ej. 52"
+                className={`h-11 ${fieldErrors.capacidad ? 'border-sci-red' : ''}`}
+              />
+              {fieldErrors.capacidad && (
+                <p className="text-xs text-sci-red font-medium">{fieldErrors.capacidad}</p>
               )}
             </div>
 
