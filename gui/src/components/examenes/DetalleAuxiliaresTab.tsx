@@ -18,6 +18,14 @@ import { auxiliaresService, type AuxiliarAsignado } from '@/services/auxiliares.
 import { estudiantesService, type Estudiante } from '@/services/estudiantes.service'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 
@@ -57,6 +65,21 @@ export default function DetalleAuxiliaresTab({
   const [searchTerm, setSearchTerm] = useState('')
   const [cargandoEstudiantes, setCargandoEstudiantes] = useState(false)
   const [asignandoId, setAsignandoId] = useState<string | null>(null)
+
+  // Modal para registrar estudiante nuevo y vincularlo directo como auxiliar
+  const [modalNuevoOpen, setModalNuevoOpen] = useState(false)
+  const [guardandoNuevo, setGuardandoNuevo] = useState(false)
+  const [errorNuevo, setErrorNuevo] = useState<string | null>(null)
+  const [emailEditadoManual, setEmailEditadoManual] = useState(false)
+  const [nuevoForm, setNuevoForm] = useState({
+    codigo_sis: '',
+    nombre: '',
+    apellido_paterno: '',
+    apellido_materno: '',
+    email_institucional: '',
+    ci: '',
+    ci_extension: '',
+  })
 
   // 1. Cargar auxiliares vinculados a este examen
   const cargarAuxiliares = useCallback(async (silencioso = false) => {
@@ -155,6 +178,66 @@ export default function DetalleAuxiliaresTab({
     e.preventDefault()
     setPage(1)
     setSearchTerm(searchInput.trim())
+  }
+
+  const abrirModalNuevoAuxiliar = () => {
+    setNuevoForm({
+      codigo_sis: '',
+      nombre: '',
+      apellido_paterno: '',
+      apellido_materno: '',
+      email_institucional: '',
+      ci: '',
+      ci_extension: '',
+    })
+    setEmailEditadoManual(false)
+    setErrorNuevo(null)
+    setModalNuevoOpen(true)
+  }
+
+  const handleRegistrarYAsignarNuevo = async (e: FormEvent) => {
+    e.preventDefault()
+    setErrorNuevo(null)
+
+    if (
+      !nuevoForm.codigo_sis.trim() ||
+      !nuevoForm.nombre.trim() ||
+      !nuevoForm.apellido_paterno.trim() ||
+      !nuevoForm.email_institucional.trim()
+    ) {
+      setErrorNuevo(
+        'Completa los campos obligatorios (Código SIS, Nombre, Apellido paterno y Correo institucional).',
+      )
+      return
+    }
+
+    setGuardandoNuevo(true)
+    try {
+      const respuesta = await auxiliaresService.registrarYAsignar(examenId, {
+        codigo_sis: nuevoForm.codigo_sis.trim(),
+        nombre: nuevoForm.nombre.trim(),
+        apellido_paterno: nuevoForm.apellido_paterno.trim(),
+        apellido_materno: nuevoForm.apellido_materno.trim() || undefined,
+        email_institucional: nuevoForm.email_institucional.trim(),
+        ci: nuevoForm.ci.trim() || undefined,
+        ci_extension: nuevoForm.ci_extension.trim() || undefined,
+      })
+
+      setModalNuevoOpen(false)
+      setMensajeExito(
+        respuesta.message || 'Estudiante registrado como auxiliar y vinculado al examen.',
+      )
+      await Promise.all([cargarAuxiliares(true), cargarEstudiantes()])
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { message?: string } }; message?: string }
+      setErrorNuevo(
+        error.response?.data?.message ||
+          error.message ||
+          'No se pudo registrar al nuevo auxiliar.',
+      )
+    } finally {
+      setGuardandoNuevo(false)
+    }
   }
 
   const idsAsignados = new Set(auxiliares.map((a) => a.id_auxiliar))
@@ -304,22 +387,33 @@ export default function DetalleAuxiliaresTab({
                 </CardDescription>
               </div>
 
-              {/* Buscador */}
-              <form onSubmit={aplicarBusqueda} className="flex gap-2">
-                <div className="relative w-full sm:w-64">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    type="search"
-                    placeholder="Buscar por SIS, CI o nombre..."
-                    value={searchInput}
-                    onChange={(e) => setSearchInput(e.target.value)}
-                    className="h-8 pl-8 text-xs bg-background"
-                  />
-                </div>
-                <Button type="submit" variant="outline" size="sm" className="h-8 text-xs cursor-pointer">
-                  Buscar
+              {/* Buscador y alta rápida */}
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <form onSubmit={aplicarBusqueda} className="flex gap-2">
+                  <div className="relative w-full sm:w-64">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      type="search"
+                      placeholder="Buscar por SIS, CI o nombre..."
+                      value={searchInput}
+                      onChange={(e) => setSearchInput(e.target.value)}
+                      className="h-8 pl-8 text-xs bg-background"
+                    />
+                  </div>
+                  <Button type="submit" variant="outline" size="sm" className="h-8 text-xs cursor-pointer">
+                    Buscar
+                  </Button>
+                </form>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={abrirModalNuevoAuxiliar}
+                  className="h-8 text-xs font-semibold bg-sci-blue text-white hover:bg-sci-blue/90 cursor-pointer"
+                >
+                  <UserPlus className="mr-1.5 h-3.5 w-3.5" />
+                  Registrar nuevo auxiliar
                 </Button>
-              </form>
+              </div>
             </div>
           </CardHeader>
 
@@ -451,6 +545,173 @@ export default function DetalleAuxiliaresTab({
           </CardContent>
         </Card>
       )}
+
+      {/* Diálogo para registrar un estudiante nuevo y vincularlo como auxiliar */}
+      <Dialog open={modalNuevoOpen} onOpenChange={setModalNuevoOpen}>
+        <DialogContent className="max-w-lg rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-sci-navy">
+              Registrar y asignar nuevo auxiliar
+            </DialogTitle>
+            <DialogDescription>
+              Si el estudiante aún no existe en el sistema, regístralo aquí para habilitarle el rol auxiliar y vincularlo directamente a este examen.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={(e) => void handleRegistrarYAsignarNuevo(e)} className="space-y-4">
+            {errorNuevo && (
+              <div className="flex items-center gap-2 rounded-xl border border-sci-red/20 bg-sci-red/10 px-3 py-2 text-xs font-medium text-sci-red">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{errorNuevo}</span>
+              </div>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="aux-codigo-sis" className="text-xs font-semibold">
+                  Código SIS *
+                </Label>
+                <Input
+                  id="aux-codigo-sis"
+                  value={nuevoForm.codigo_sis}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setNuevoForm((prev) => ({
+                      ...prev,
+                      codigo_sis: val,
+                      email_institucional: emailEditadoManual
+                        ? prev.email_institucional
+                        : val.trim()
+                          ? `${val.trim()}@est.umss.edu`
+                          : '',
+                    }))
+                  }}
+                  placeholder="Ej. 202301598"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="aux-nombre" className="text-xs font-semibold">
+                  Nombre(s) *
+                </Label>
+                <Input
+                  id="aux-nombre"
+                  value={nuevoForm.nombre}
+                  onChange={(e) =>
+                    setNuevoForm((prev) => ({ ...prev, nombre: e.target.value }))
+                  }
+                  placeholder="Ej. Juan Carlos"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="aux-paterno" className="text-xs font-semibold">
+                  Apellido paterno *
+                </Label>
+                <Input
+                  id="aux-paterno"
+                  value={nuevoForm.apellido_paterno}
+                  onChange={(e) =>
+                    setNuevoForm((prev) => ({ ...prev, apellido_paterno: e.target.value }))
+                  }
+                  placeholder="Ej. Pérez"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="aux-materno" className="text-xs font-semibold">
+                  Apellido materno
+                </Label>
+                <Input
+                  id="aux-materno"
+                  value={nuevoForm.apellido_materno}
+                  onChange={(e) =>
+                    setNuevoForm((prev) => ({ ...prev, apellido_materno: e.target.value }))
+                  }
+                  placeholder="Opcional"
+                />
+              </div>
+
+              <div className="space-y-1 sm:col-span-2">
+                <Label htmlFor="aux-email" className="text-xs font-semibold">
+                  Correo institucional *
+                </Label>
+                <Input
+                  id="aux-email"
+                  type="email"
+                  value={nuevoForm.email_institucional}
+                  onChange={(e) => {
+                    setEmailEditadoManual(true)
+                    setNuevoForm((prev) => ({
+                      ...prev,
+                      email_institucional: e.target.value,
+                    }))
+                  }}
+                  placeholder="Ej. 202301598@est.umss.edu"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="aux-ci" className="text-xs font-semibold">
+                  Carnet de Identidad (CI)
+                </Label>
+                <Input
+                  id="aux-ci"
+                  value={nuevoForm.ci}
+                  onChange={(e) =>
+                    setNuevoForm((prev) => ({ ...prev, ci: e.target.value }))
+                  }
+                  placeholder="Opcional"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="aux-ci-ext" className="text-xs font-semibold">
+                  Extensión CI
+                </Label>
+                <Input
+                  id="aux-ci-ext"
+                  value={nuevoForm.ci_extension}
+                  onChange={(e) =>
+                    setNuevoForm((prev) => ({ ...prev, ci_extension: e.target.value }))
+                  }
+                  placeholder="Ej. CB"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setModalNuevoOpen(false)}
+                disabled={guardandoNuevo}
+                className="cursor-pointer"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={guardandoNuevo}
+                className="bg-sci-blue text-white hover:bg-sci-blue/90 cursor-pointer"
+              >
+                {guardandoNuevo ? (
+                  <>
+                    <LoaderCircle className="mr-1.5 h-4 w-4 animate-spin" />
+                    Registrando...
+                  </>
+                ) : (
+                  'Registrar y asignar'
+                )}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Confirmación de desvinculación */}
       <ConfirmDialog

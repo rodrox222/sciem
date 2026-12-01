@@ -6,6 +6,7 @@ import { apiUrl } from '../services/apiUrl';
 import {
   sincronizarDescargaExamen,
   sincronizarSubidaAsistencias,
+  sincronizarSubidaExpulsiones,
   sincronizarExamenesModificados,
 } from '../services/offlineSyncService';
 
@@ -67,10 +68,17 @@ export const ControlesOffline: React.FC<Props> = ({ idExamen, token }) => {
       .filter((item) => !item.sincronizado)
       .count();
 
+    const expulsionesPendientes = await db.expulsiones_pendientes
+      .where('id_examen')
+      .equals(idExamen)
+      .filter((item) => !item.sincronizado)
+      .count();
+
     return {
       asistenciasPendientes,
       examenModificado,
-      total: asistenciasPendientes + examenModificado,
+      expulsionesPendientes,
+      total: asistenciasPendientes + examenModificado + expulsionesPendientes,
     };
   }, [idExamen]);
 
@@ -131,7 +139,7 @@ export const ControlesOffline: React.FC<Props> = ({ idExamen, token }) => {
   const handleSincronizar = useCallback(async () => {
     if (syncInFlightRef.current) return;
 
-    const { asistenciasPendientes, examenModificado, total: totalPendientes } = await contarPendientes();
+    const { asistenciasPendientes, examenModificado, expulsionesPendientes, total: totalPendientes } = await contarPendientes();
     if (totalPendientes === 0) {
       setPendientes(0);
       return;
@@ -167,7 +175,16 @@ export const ControlesOffline: React.FC<Props> = ({ idExamen, token }) => {
         procesadosExamen = resMod.total_procesados ?? 0;
       }
 
-      const totalProcesados = procesadosAsistencias + procesadosExamen;
+      let procesadosExpulsiones = 0;
+      if (expulsionesPendientes > 0) {
+        const resExp = await sincronizarSubidaExpulsiones(idExamen, token);
+        procesadosExpulsiones = resExp.total_procesados ?? 0;
+        if (Array.isArray(resExp.detalles_errores) && resExp.detalles_errores.length > 0) {
+          detallesErrores = [...detallesErrores, ...resExp.detalles_errores];
+        }
+      }
+
+      const totalProcesados = procesadosAsistencias + procesadosExamen + procesadosExpulsiones;
       setErroresSync(detallesErrores);
 
       if (detallesErrores.length > 0) {

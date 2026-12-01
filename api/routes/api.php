@@ -90,7 +90,6 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('roles', function () {
         return response()->json([
             ['id' => 'docente', 'nombre' => 'Docente', 'disponible' => true],
-            ['id' => 'auxiliar', 'nombre' => 'Auxiliar', 'disponible' => true],
         ]);
     });
 
@@ -314,6 +313,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::middleware('role:admin,administrador,docente')->group(function () {
         Route::post('examenes/{id_examen}/auxiliares', [AuxiliarModuloController::class, 'invitarAuxiliar']);
+        Route::post('examenes/{id_examen}/auxiliares/registrar', [AuxiliarModuloController::class, 'registrarYAsignarAuxiliar']);
         Route::get('examenes/{id_examen}/auxiliares', [AuxiliarModuloController::class, 'listarAuxiliaresExamen']);
         Route::get('examenes/{id_examen}/auxiliares-disponibles', [AuxiliarModuloController::class, 'auxiliaresDisponibles']);
         Route::delete('examenes/{id_examen}/auxiliares/{id_auxiliar}', [AuxiliarModuloController::class, 'desvincularAuxiliar']);

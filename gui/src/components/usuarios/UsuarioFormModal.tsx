@@ -90,7 +90,10 @@ export function UsuarioFormModal({
         tipo_usuario: usuario.tipo_usuario || '',
       })
     } else {
-      setFormulario(formularioInicial)
+      setFormulario({
+        ...formularioInicial,
+        tipo_usuario: 'docente',
+      })
     }
 
     setErrores({})
@@ -412,8 +415,11 @@ export function UsuarioFormModal({
                         esAdmin &&
                         item.disponible === false &&
                         (!modoEdicion || usuario?.tipo_usuario !== 'admin')
+                      const ocultarAuxiliar =
+                        item.codigo === 'auxiliar' &&
+                        (!modoEdicion || usuario?.tipo_usuario !== 'auxiliar')
 
-                      if (ocultarAdmin) return null
+                      if (ocultarAdmin || ocultarAuxiliar) return null
 
                       return (
                         <SelectItem key={item.codigo} value={item.codigo}>

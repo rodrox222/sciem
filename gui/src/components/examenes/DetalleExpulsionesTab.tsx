@@ -21,6 +21,7 @@ import {
 import { ExpulsionForm } from '@/components/examenes/ExpulsionForm'
 import { EditarMotivoExpulsionForm } from '@/components/examenes/EditarMotivoExpulsionForm'
 import { verificarHorarioExpulsion } from '@/components/examenes/horarioExpulsion'
+import { obtenerContextoExpulsionOffline } from '@/db/offlineStorage'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -167,6 +168,19 @@ export function DetalleExpulsionesTab({ exam }: { exam: Examen }) {
     setContextLoading(true)
     setContextError('')
     try {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const offline = await obtenerContextoExpulsionOffline(exam.id)
+        if (requestId !== contextRequestRef.current) return
+        setDesfaseServidor(0)
+        setRoster(offline.roster)
+        setAsistencias(offline.roster.filter((e) => e.fecha_ingreso).map((e) => ({
+          id: e.id, estudiante_id: e.id, nombre_completo: e.nombre_completo, codigo_sis: e.codigo_sis,
+          ci: e.ci, fecha_ingreso: e.fecha_ingreso!, hora_ingreso: '', metodo: 'QR' as const,
+        })))
+        setExpulsiones(offline.historial as ExpulsionHistorial[])
+        return
+      }
+
       // Leemos el historial oficial: así «Ver motivo» funciona tras recargar
       // y no solo con expulsiones hechas durante esta sesión del navegador.
       const cargarHistorial = async (): Promise<ExpulsionHistorial[]> => {
@@ -193,6 +207,22 @@ export function DetalleExpulsionesTab({ exam }: { exam: Examen }) {
       setExpulsiones(historial)
     } catch (error) {
       if (requestId !== contextRequestRef.current) return
+      if (!(error instanceof ApiError && error.status >= 400)) {
+        try {
+          const offline = await obtenerContextoExpulsionOffline(exam.id)
+          if (requestId !== contextRequestRef.current) return
+          setDesfaseServidor(0)
+          setRoster(offline.roster)
+          setAsistencias(offline.roster.filter((e) => e.fecha_ingreso).map((e) => ({
+            id: e.id, estudiante_id: e.id, nombre_completo: e.nombre_completo, codigo_sis: e.codigo_sis,
+            ci: e.ci, fecha_ingreso: e.fecha_ingreso!, hora_ingreso: '', metodo: 'QR' as const,
+          })))
+          setExpulsiones(offline.historial as ExpulsionHistorial[])
+          return
+        } catch {
+          // Seguir con el mensaje de error si tampoco hay datos locales
+        }
+      }
       setContextError(getErrorMessage(
         error,
         'No se pudo verificar el padrón, los ingresos y el historial de expulsiones de este examen.',

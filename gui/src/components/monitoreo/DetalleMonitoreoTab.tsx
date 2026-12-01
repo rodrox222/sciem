@@ -8,6 +8,7 @@ import { monitoreoService, validarResumenYListas, type ResumenMonitoreo, type Li
 import { calcularEtapaExamen } from './calcularEtapaExamen'
 import { permiteMonitoreoFrontend } from './permisoMonitoreo'
 import { ApiError } from '@/services/api'
+import { obtenerDatosMonitoreoOffline } from '@/db/offlineStorage'
 
 // Frecuencia provisional hasta acordar el SLA con Klever; no renueva la sesión.
 const ACTUALIZACION_PROVISIONAL_MS = 15_000
@@ -107,6 +108,15 @@ function MonitoreoContenido({ exam, onEstadoChange }: {
       }
 
       if (!inicial) setActualizando(true)
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const datosLocales = await obtenerDatosMonitoreoOffline(exam.id)
+        if (cancelado) return
+        setDatos(datosLocales)
+        setError('')
+        setUltimaActualizacion(new Date())
+        return
+      }
+
       try {
         const snapshot = await monitoreoService.snapshot(exam.id, revisionDatos, controller.signal)
         if (cancelado) return
@@ -139,6 +149,17 @@ function MonitoreoContenido({ exam, onEstadoChange }: {
           setAccesoDenegado(true)
           setDatos(null)
           setError('No tienes autorización para consultar este monitoreo.')
+        } else if (!(err instanceof ApiError && err.status >= 400)) {
+          try {
+            const datosLocales = await obtenerDatosMonitoreoOffline(exam.id)
+            if (!cancelado) {
+              setDatos(datosLocales)
+              setError('')
+              setUltimaActualizacion(new Date())
+            }
+          } catch {
+            setError(err instanceof Error ? err.message : 'No se pudo actualizar el monitoreo.')
+          }
         } else {
           setError(err instanceof Error ? err.message : 'No se pudo actualizar el monitoreo.')
         }

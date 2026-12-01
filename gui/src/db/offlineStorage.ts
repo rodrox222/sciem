@@ -82,6 +82,17 @@ export interface EstudianteEscaneadoInfo {
   foto_url?: string | null
 }
 
+export interface ExpulsionOffline {
+  id?: number
+  id_examen: string
+  id_estudiante: string
+  codigo_sis: string
+  nombre_completo: string
+  motivo: string
+  fecha_hora: string
+  sincronizado: boolean
+}
+
 export class SciemOfflineDatabase extends Dexie {
   estudiantes!: Table<EstudianteOffline, [string, string]>
   examenes!: Table<ExamenOfflineInfo, string>
@@ -89,6 +100,7 @@ export class SciemOfflineDatabase extends Dexie {
   prerrequisitos!: Table<PrerrequisitoOffline, string | number>
   normas!: Table<NormaOffline, string | number>
   asistencias_pendientes!: Table<AsistenciaOffline, number>
+  expulsiones_pendientes!: Table<ExpulsionOffline, number>
 
   constructor() {
     super('SciemOfflineDB')
@@ -132,6 +144,16 @@ export class SciemOfflineDatabase extends Dexie {
       prerrequisitos: 'id, id_examen',
       normas: 'id, id_examen',
       asistencias_pendientes: '++id, id_examen, id_estudiante, codigo_sis, fecha_ingreso, resultado, motivo, sincronizado, [id_examen+sincronizado], [id_examen+codigo_sis]',
+    })
+
+    this.version(7).stores({
+      estudiantes: '[id_examen+codigo_sis], id_estudiante, id_examen, id_auxiliar, estado_habilitacion, [id_examen+id_auxiliar]',
+      examenes: 'id_examen, estado',
+      examenes_modificados: 'id_examen, actualizado_el, sincronizado',
+      prerrequisitos: 'id, id_examen',
+      normas: 'id, id_examen',
+      asistencias_pendientes: '++id, id_examen, id_estudiante, codigo_sis, fecha_ingreso, resultado, motivo, sincronizado, [id_examen+sincronizado], [id_examen+codigo_sis]',
+      expulsiones_pendientes: '++id, id_examen, id_estudiante, codigo_sis, fecha_hora, sincronizado, [id_examen+sincronizado]',
     })
   }
 }
@@ -587,4 +609,224 @@ export async function obtenerPrerrequisitosOffline(idExamen: string): Promise<Pr
 
 export async function obtenerNormasOffline(idExamen: string): Promise<NormaOffline[]> {
   return await db.normas.where('id_examen').equals(idExamen).toArray()
+}
+
+export async function registrarExpulsionOffline(
+  idExamen: string,
+  estudiante: { id: string; codigo_sis: string; nombre_completo: string },
+  motivo: string
+) {
+  const existente = await db.expulsiones_pendientes
+    .where('id_examen')
+    .equals(idExamen)
+    .filter((item) => item.id_estudiante === estudiante.id)
+    .first()
+
+  if (existente) {
+    throw new Error('El estudiante ya tiene una expulsión pendiente registrada localmente.')
+  }
+
+  const fechaHora = new Date().toISOString()
+  const localId = await db.expulsiones_pendientes.add({
+    id_examen: idExamen,
+    id_estudiante: estudiante.id,
+    codigo_sis: estudiante.codigo_sis,
+    nombre_completo: estudiante.nombre_completo,
+    motivo: motivo.trim(),
+    fecha_hora: fechaHora,
+    sincronizado: false,
+  })
+
+  notificarCambioOffline()
+
+  return {
+    id: `offline-exp-${localId}`,
+    id_examen: idExamen,
+    id_estudiante: estudiante.id,
+    motivo: motivo.trim(),
+    fecha_hora: fechaHora,
+    motivo_original: motivo.trim(),
+    ediciones: [],
+    ultima_edicion: null,
+    deleted_at: null,
+    motivo_eliminacion: null,
+    responsable: { id: 'offline', rol: 'auxiliar', nombre: 'Registro local (Offline)' },
+  }
+}
+
+export async function obtenerDatosMonitoreoOffline(idExamen: string) {
+  const [estudiantes, asistenciasPermitidas] = await Promise.all([
+    db.estudiantes.where('id_examen').equals(idExamen).toArray(),
+    db.asistencias_pendientes
+      .where('id_examen')
+      .equals(idExamen)
+      .filter((a) => a.resultado === 'PERMITIDO')
+      .toArray(),
+  ])
+
+  const ingresosPorSis = new Map<string, string>()
+  for (const item of asistenciasPermitidas) {
+    if (!ingresosPorSis.has(item.codigo_sis)) {
+      ingresosPorSis.set(item.codigo_sis, item.fecha_ingreso)
+    }
+  }
+
+  const ingresados: Array<{
+    id: string
+    nombre: string
+    sis: string
+    fechaIngreso?: string
+    horaIngreso?: string
+  }> = []
+  const ausentes: Array<{
+    id: string
+    nombre: string
+    sis: string
+    fechaIngreso?: string
+    horaIngreso?: string
+  }> = []
+
+  let totalHabilitados = 0
+  for (const est of estudiantes) {
+    const habilitado = (est.estado_habilitacion || '').toLowerCase() === 'habilitado'
+    if (!habilitado) continue
+    totalHabilitados += 1
+
+    const nombre = [est.nombre, est.apellido_paterno, est.apellido_materno].filter(Boolean).join(' ')
+    const fechaIso = ingresosPorSis.get(est.codigo_sis) || est.fecha_ingreso_previo || null
+    const yaEntro = Boolean(est.ya_ingreso || ingresosPorSis.has(est.codigo_sis))
+
+    if (yaEntro) {
+      const fechaObj = fechaIso ? new Date(fechaIso) : null
+      ingresados.push({
+        id: est.id_estudiante,
+        nombre,
+        sis: est.codigo_sis,
+        fechaIngreso: fechaObj && !Number.isNaN(fechaObj.getTime()) ? fechaObj.toLocaleDateString('es-BO') : undefined,
+        horaIngreso: fechaObj && !Number.isNaN(fechaObj.getTime()) ? fechaObj.toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' }) : undefined,
+      })
+    } else {
+      ausentes.push({
+        id: est.id_estudiante,
+        nombre,
+        sis: est.codigo_sis,
+      })
+    }
+  }
+
+  return {
+    resumen: {
+      inscritos: totalHabilitados,
+      ingresados: ingresados.length,
+      ausentes: ausentes.length,
+    },
+    listas: {
+      ingresados,
+      ausentes,
+    },
+  }
+}
+
+export async function obtenerIntentosOffline(idExamen: string) {
+  const [denegados, estudiantes] = await Promise.all([
+    db.asistencias_pendientes
+      .where('id_examen')
+      .equals(idExamen)
+      .filter((a) => a.resultado === 'DENEGADO')
+      .toArray(),
+    db.estudiantes.where('id_examen').equals(idExamen).toArray(),
+  ])
+
+  const porSis = new Map<string, EstudianteOffline>()
+  for (const est of estudiantes) {
+    porSis.set(est.codigo_sis, est)
+  }
+
+  return denegados
+    .sort((a, b) => b.fecha_ingreso.localeCompare(a.fecha_ingreso))
+    .map((item, idx) => {
+      const est = porSis.get(item.codigo_sis)
+      return {
+        id: `offline-int-${item.id ?? idx}`,
+        tipo_intento: item.motivo || 'NO_AUTORIZADO',
+        fecha_hora: item.fecha_ingreso,
+        codigo_sis: item.codigo_sis,
+        identificador_presentado: item.codigo_sis,
+        estudiante: est
+          ? {
+              id: est.id_estudiante,
+              codigo_sis: est.codigo_sis,
+              ci: est.ci,
+              ci_extension: est.ci_extension,
+              nombre_completo: [est.nombre, est.apellido_paterno, est.apellido_materno].filter(Boolean).join(' '),
+              foto_url: est.foto_perfil_url ?? null,
+            }
+          : null,
+      }
+    })
+}
+
+export async function obtenerContextoExpulsionOffline(idExamen: string) {
+  const [estudiantes, asistenciasPermitidas, expulsionesLocales] = await Promise.all([
+    db.estudiantes.where('id_examen').equals(idExamen).toArray(),
+    db.asistencias_pendientes
+      .where('id_examen')
+      .equals(idExamen)
+      .filter((a) => a.resultado === 'PERMITIDO')
+      .toArray(),
+    db.expulsiones_pendientes.where('id_examen').equals(idExamen).toArray(),
+  ])
+
+  const ingresosPorSis = new Map<string, string>()
+  for (const a of asistenciasPermitidas) {
+    if (!ingresosPorSis.has(a.codigo_sis)) {
+      ingresosPorSis.set(a.codigo_sis, a.fecha_ingreso)
+    }
+  }
+
+  const expulsadosIds = new Set(expulsionesLocales.map((e) => e.id_estudiante))
+
+  const roster = estudiantes.map((est) => {
+    const fechaIngreso = ingresosPorSis.get(est.codigo_sis) || est.fecha_ingreso_previo || null
+    const expulsado = expulsadosIds.has(est.id_estudiante)
+    return {
+      id: est.id_estudiante,
+      nombre_completo: [est.nombre, est.apellido_paterno, est.apellido_materno].filter(Boolean).join(' '),
+      codigo_sis: est.codigo_sis,
+      ci: est.ci || null,
+      fecha_ingreso: fechaIngreso,
+      apellido_paterno: est.apellido_paterno,
+      apellido_materno: est.apellido_materno ?? undefined,
+      expulsado,
+      elegible: Boolean(fechaIngreso) && !expulsado,
+    }
+  })
+
+  const historial = expulsionesLocales
+    .sort((a, b) => b.fecha_hora.localeCompare(a.fecha_hora))
+    .map((e) => ({
+      id: `offline-exp-${e.id ?? e.id_estudiante}`,
+      id_examen: e.id_examen,
+      id_estudiante: e.id_estudiante,
+      motivo: e.motivo,
+      fecha_hora: e.fecha_hora,
+      motivo_original: e.motivo,
+      ediciones: [],
+      ultima_edicion: null,
+      deleted_at: null,
+      motivo_eliminacion: null,
+      estudiante: {
+        id: e.id_estudiante,
+        nombre_completo: e.nombre_completo,
+        codigo_sis: e.codigo_sis,
+        ci: null,
+      },
+      responsable: {
+        id: 'offline',
+        rol: 'auxiliar',
+        nombre: 'Registro local (Offline)',
+      },
+    }))
+
+  return { roster, historial }
 }

@@ -13,6 +13,8 @@ import {
 import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Card, CardContent } from '@/components/ui/card'
+import { ApiError } from '@/services/api'
+import { obtenerIntentosOffline } from '@/db/offlineStorage'
 import {
   intentosNoAutorizadosService,
   type IntentoNoAutorizado,
@@ -133,6 +135,20 @@ export default function IntentosNoAutorizadosPage({
     setLoading(true)
     setError('')
 
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      try {
+        const locales = await obtenerIntentosOffline(id)
+        setIntentos(locales as IntentoNoAutorizado[])
+        setLastPage(1)
+        setTotal(locales.length)
+      } catch {
+        setError('No se pudieron cargar los intentos locales sin conexión.')
+      } finally {
+        setLoading(false)
+      }
+      return
+    }
+
     try {
       const response = await intentosNoAutorizadosService.listByExamen(
         id,
@@ -144,6 +160,17 @@ export default function IntentosNoAutorizadosPage({
       setLastPage(Math.max(response.data.last_page, 1))
       setTotal(response.data.total)
     } catch (err) {
+      if (!(err instanceof ApiError && err.status >= 400)) {
+        try {
+          const locales = await obtenerIntentosOffline(id)
+          setIntentos(locales as IntentoNoAutorizado[])
+          setLastPage(1)
+          setTotal(locales.length)
+          return
+        } catch {
+          // Mantener manejo de error estándar
+        }
+      }
       setError(
         err instanceof Error
           ? err.message

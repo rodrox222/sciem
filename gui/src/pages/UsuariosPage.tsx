@@ -91,7 +91,7 @@ export default function UsuariosPage() {
         setCargandoRoles(true)
         setErrorRoles('')
         const listaRoles = await usuariosService.listRoles()
-        if (activo) setRoles(listaRoles)
+        if (activo) setRoles(listaRoles.filter((item) => item.codigo !== 'auxiliar'))
       } catch {
         if (activo) setErrorRoles('No se pudieron cargar los roles.')
       } finally {

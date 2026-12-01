@@ -33,12 +33,6 @@ class UserController extends Controller
             $coleccion = $coleccion->concat($query->get()->map(fn ($u) => $this->formatearUsuario($u, 'docente')));
         }
 
-        if (!$tipo || $tipo === 'auxiliar') {
-            $query = Auxiliar::query();
-            $this->aplicarFiltros($query, $search, $activo, true);
-            $coleccion = $coleccion->concat($query->get()->map(fn ($u) => $this->formatearUsuario($u, 'auxiliar')));
-        }
-
         $coleccion = $coleccion->sortByDesc('created_at')->values();
 
         $page = LengthAwarePaginator::resolveCurrentPage();

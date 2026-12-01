@@ -1,4 +1,4 @@
-import { Edit3, QrCode, UserX } from 'lucide-react'
+import { Edit3, QrCode, Trash2, UserX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import type { EstudianteInscritoExamen } from '@/services/estudiantes.service'
@@ -11,6 +11,7 @@ interface EstudiantesMobileCardsProps {
   onPrerrequisitos: (student: EstudianteInscritoExamen) => void
   onEditar: (student: EstudianteInscritoExamen) => void
   onInhabilitar: (student: EstudianteInscritoExamen) => void
+  onDesvincular: (student: EstudianteInscritoExamen) => void
 }
 
 export function EstudiantesMobileCards({
@@ -21,6 +22,7 @@ export function EstudiantesMobileCards({
   onPrerrequisitos,
   onEditar,
   onInhabilitar,
+  onDesvincular,
 }: EstudiantesMobileCardsProps) {
   if (students.length === 0) {
     return (
@@ -136,6 +138,18 @@ export function EstudiantesMobileCards({
                     Inhabilitar
                   </Button>
                 )}
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isOffline}
+                  onClick={() => onDesvincular(st)}
+                  className="h-10 gap-2 text-xs text-sci-red hover:bg-sci-red/10 hover:text-sci-red disabled:opacity-50"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Desvincular
+                </Button>
               </>
             )}
           </div>

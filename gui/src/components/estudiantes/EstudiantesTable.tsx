@@ -1,4 +1,4 @@
-import { Edit3, QrCode, UserX } from 'lucide-react'
+import { Edit3, QrCode, Trash2, UserX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -19,6 +19,7 @@ interface EstudiantesTableProps {
   onPrerrequisitos: (student: EstudianteInscritoExamen) => void
   onEditar: (student: EstudianteInscritoExamen) => void
   onInhabilitar: (student: EstudianteInscritoExamen) => void
+  onDesvincular: (student: EstudianteInscritoExamen) => void
 }
 
 export function EstudiantesTable({
@@ -29,6 +30,7 @@ export function EstudiantesTable({
   onPrerrequisitos,
   onEditar,
   onInhabilitar,
+  onDesvincular,
 }: EstudiantesTableProps) {
   return (
     <div className="hidden overflow-x-auto md:block">
@@ -138,6 +140,18 @@ export function EstudiantesTable({
                           <UserX className="h-3 w-3" /> Inhabilitar
                         </Button>
                       )}
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isOffline}
+                        title={isOffline ? 'No disponible offline' : 'Desvincular del examen'}
+                        onClick={() => onDesvincular(st)}
+                        className="h-8 text-xs text-sci-red hover:bg-sci-red/10 hover:text-sci-red gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3 w-3" /> Desvincular
+                      </Button>
                     </>
                   )}
                 </div>

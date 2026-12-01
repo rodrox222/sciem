@@ -49,6 +49,13 @@ class EstudianteController extends Controller
 
         if ($request->boolean('solo_alumnos', false)) {
             $query->whereRaw('es_auxiliar is false');
+        } elseif ($request->filled('es_auxiliar')) {
+            $esAuxiliar = filter_var($request->query('es_auxiliar'), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($esAuxiliar === true) {
+                $query->whereRaw('es_auxiliar is true');
+            } elseif ($esAuxiliar === false) {
+                $query->whereRaw('es_auxiliar is false');
+            }
         }
 
         if ($search = $request->query('search')) {

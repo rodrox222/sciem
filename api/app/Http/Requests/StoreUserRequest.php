@@ -25,7 +25,7 @@ class StoreUserRequest extends FormRequest
             'tipo_usuario'     => [
                 'required',
                 'string',
-                'in:admin,docente,auxiliar',
+                'in:admin,docente',
                 function ($attribute, $value, $fail) {
                     if ($value === 'admin' && Admin::count() > 0) {
                         $fail('Ya existe un administrador registrado en el sistema. No se permite crear más de un administrador.');

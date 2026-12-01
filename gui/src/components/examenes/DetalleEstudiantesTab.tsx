@@ -33,6 +33,7 @@ import { PrerrequisitosEstudianteModal } from '@/components/estudiantes/Prerrequ
 import { PrerrequisitosPanel } from '@/components/estudiantes/PrerrequisitosPanel'
 import { EstudiantesTable } from '@/components/estudiantes/EstudiantesTable'
 import { EstudiantesMobileCards } from '@/components/estudiantes/EstudiantesMobileCards'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 
 import {
   prerrequisitosService,
@@ -72,6 +73,8 @@ export function DetalleEstudiantesTab({ exam, canManage }: DetalleEstudiantesTab
   const [inhabilitarStudent, setInhabilitarStudent] = useState<EstudianteInscritoExamen | null>(null)
   const [qrStudent, setQrStudent] = useState<EstudianteInscritoExamen | null>(null)
   const [prerrequisitosStudent, setPrerrequisitosStudent] = useState<EstudianteInscritoExamen | null>(null)
+  const [desvincularStudent, setDesvincularStudent] = useState<EstudianteInscritoExamen | null>(null)
+  const [desvinculando, setDesvinculando] = useState(false)
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -368,6 +371,13 @@ export function DetalleEstudiantesTab({ exam, canManage }: DetalleEstudiantesTab
                     setInhabilitarStudent(st)
                   }
                 }}
+                onDesvincular={(st) => {
+                  if (!isOffline) {
+                    setSuccess('')
+                    setError('')
+                    setDesvincularStudent(st)
+                  }
+                }}
               />
 
               <EstudiantesMobileCards
@@ -381,6 +391,13 @@ export function DetalleEstudiantesTab({ exam, canManage }: DetalleEstudiantesTab
                   if (!isOffline) {
                     setSuccess('')
                     setInhabilitarStudent(st)
+                  }
+                }}
+                onDesvincular={(st) => {
+                  if (!isOffline) {
+                    setSuccess('')
+                    setError('')
+                    setDesvincularStudent(st)
                   }
                 }}
               />
@@ -481,6 +498,41 @@ export function DetalleEstudiantesTab({ exam, canManage }: DetalleEstudiantesTab
           onSuccess={() => void loadData()}
         />
       )}
+
+      <ConfirmDialog
+        isOpen={desvincularStudent !== null}
+        title="Desvincular estudiante del examen"
+        description="¿Estás seguro de que deseas retirar a este estudiante de la nómina de este examen? Seguirá registrado en el padrón general del sistema y el cupo de auxiliares se rebalanceará."
+        itemName={
+          desvincularStudent
+            ? `${desvincularStudent.nombre_completo} (SIS: ${desvincularStudent.codigo_sis})`
+            : undefined
+        }
+        loading={desvinculando}
+        onCancel={() => {
+          if (!desvinculando) setDesvincularStudent(null)
+        }}
+        onConfirm={async () => {
+          if (!desvincularStudent) return
+          setDesvinculando(true)
+          setError('')
+          try {
+            const response = await estudiantesService.unenroll(exam.id, desvincularStudent.id)
+            setDesvincularStudent(null)
+            setSuccess(response.message || 'Estudiante desvinculado del examen correctamente.')
+            await loadData()
+          } catch (err) {
+            setError(
+              err instanceof Error
+                ? err.message
+                : 'No se pudo desvincular al estudiante del examen.'
+            )
+            setDesvincularStudent(null)
+          } finally {
+            setDesvinculando(false)
+          }
+        }}
+      />
     </div>
   )
 }

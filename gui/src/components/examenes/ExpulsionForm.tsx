@@ -23,6 +23,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError } from '@/services/api'
+import { registrarExpulsionOffline } from '@/db/offlineStorage'
 import {
   expulsionesService,
   type AsistenciaExpulsion,
@@ -113,6 +114,25 @@ export function ExpulsionForm({
     setError('')
 
     try {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const expulsionLocal = await registrarExpulsionOffline(
+          exam.id,
+          {
+            id: estudiante.id,
+            codigo_sis: estudiante.codigo_sis,
+            nombre_completo: estudiante.nombre_completo,
+          },
+          motivoLimpio,
+        )
+        const respuestaLocal: RegistroExpulsionResponse = {
+          message: 'Expulsión guardada localmente en modo sin conexión. Se sincronizará al recuperar internet.',
+          expulsion: expulsionLocal as ExpulsionRegistrada,
+        }
+        setSuccess(respuestaLocal)
+        onRegistered?.(respuestaLocal.expulsion)
+        return
+      }
+
       const response = await expulsionesService.registrarExpulsion(exam.id, {
         id_estudiante: estudiante.id,
         motivo: motivoLimpio,
@@ -121,6 +141,28 @@ export function ExpulsionForm({
       setSuccess(response)
       onRegistered?.(response.expulsion)
     } catch (requestError) {
+      if (!(requestError instanceof ApiError && requestError.status >= 400)) {
+        try {
+          const expulsionLocal = await registrarExpulsionOffline(
+            exam.id,
+            {
+              id: estudiante.id,
+              codigo_sis: estudiante.codigo_sis,
+              nombre_completo: estudiante.nombre_completo,
+            },
+            motivoLimpio,
+          )
+          const respuestaLocal: RegistroExpulsionResponse = {
+            message: 'Sin conexión con el servidor: expulsión guardada localmente para sincronizar luego.',
+            expulsion: expulsionLocal as ExpulsionRegistrada,
+          }
+          setSuccess(respuestaLocal)
+          onRegistered?.(respuestaLocal.expulsion)
+          return
+        } catch {
+          // Continuar al manejo de error normal
+        }
+      }
       if (requestError instanceof ApiError) {
         setError(requestError.message)
       } else if (requestError instanceof Error) {

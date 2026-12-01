@@ -46,6 +46,7 @@ export default function EstudiantesPage() {
   const [students, setStudents] = useState<Estudiante[]>([])
   const [searchInput, setSearchInput] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
+  const [filtroAuxiliar, setFiltroAuxiliar] = useState<'todos' | 'si' | 'no'>('todos')
   const [page, setPage] = useState(1)
   const [lastPage, setLastPage] = useState(1)
   const [total, setTotal] = useState(0)
@@ -63,6 +64,7 @@ export default function EstudiantesPage() {
         search: searchTerm,
         page,
         perPage: PER_PAGE,
+        esAuxiliar: filtroAuxiliar,
       })
 
       setStudents(response.data)
@@ -77,7 +79,7 @@ export default function EstudiantesPage() {
     } finally {
       setLoading(false)
     }
-  }, [page, searchTerm])
+  }, [page, searchTerm, filtroAuxiliar])
 
   useEffect(() => {
     const requestId = window.setTimeout(() => void loadStudents(), 0)
@@ -170,10 +172,10 @@ export default function EstudiantesPage() {
         </Card>
       </div>
 
-      {/* Buscador */}
+      {/* Buscador y filtro de auxiliares */}
       <form
         onSubmit={applySearch}
-        className="grid gap-3 rounded-2xl border border-border bg-card p-4 shadow-xs sm:grid-cols-[minmax(0,1fr)_auto] sm:p-5"
+        className="grid gap-3 rounded-2xl border border-border bg-card p-4 shadow-xs sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:p-5"
       >
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -185,6 +187,19 @@ export default function EstudiantesPage() {
             className="h-10 bg-background pl-9 text-xs"
           />
         </div>
+        <select
+          aria-label="Filtrar por rol auxiliar"
+          value={filtroAuxiliar}
+          onChange={(e) => {
+            setPage(1)
+            setFiltroAuxiliar(e.target.value as 'todos' | 'si' | 'no')
+          }}
+          className="h-10 rounded-xl border border-input bg-background px-3 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-sci-blue/20"
+        >
+          <option value="todos">Todos (Estudiantes y Auxiliares)</option>
+          <option value="si">Solo Auxiliares</option>
+          <option value="no">Solo Estudiantes (no auxiliares)</option>
+        </select>
         <Button type="submit" variant="outline" className="h-10 cursor-pointer gap-2 text-xs">
           <Search className="h-4 w-4" /> Buscar
         </Button>
@@ -245,7 +260,17 @@ export default function EstudiantesPage() {
                 {students.map((student) => (
                   <TableRow key={student.id} className="hover:bg-muted/30">
                     <TableCell className="px-5 py-4 font-bold text-sci-navy">
-                      {formatNombreCompleto(student)}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>{formatNombreCompleto(student)}</span>
+                        {student.es_auxiliar && (
+                          <Badge
+                            variant="secondary"
+                            className="border-sci-cyan/30 bg-sci-cyan/10 text-[10px] font-semibold text-sci-cyan"
+                          >
+                            Auxiliar
+                          </Badge>
+                        )}
+                      </div>
                     </TableCell>
 
                     <TableCell className="px-5 py-4 text-muted-foreground">
@@ -306,9 +331,19 @@ export default function EstudiantesPage() {
               <Card key={student.id} className="rounded-2xl border-border bg-card shadow-xs">
                 <CardContent className="p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <h2 className="text-sm font-bold text-sci-navy">
-                      {formatNombreCompleto(student)}
-                    </h2>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h2 className="text-sm font-bold text-sci-navy">
+                        {formatNombreCompleto(student)}
+                      </h2>
+                      {student.es_auxiliar && (
+                        <Badge
+                          variant="secondary"
+                          className="border-sci-cyan/30 bg-sci-cyan/10 text-[10px] font-semibold text-sci-cyan"
+                        >
+                          Auxiliar
+                        </Badge>
+                      )}
+                    </div>
                     <Badge
                       variant={student.activo ? 'secondary' : 'destructive'}
                       className={`text-[11px] font-semibold ${

@@ -45,6 +45,16 @@ interface AuxiliarMutationResponse {
   message: string
 }
 
+export interface RegistrarAuxiliarPayload {
+  codigo_sis: string
+  nombre: string
+  apellido_paterno: string
+  apellido_materno?: string
+  email_institucional: string
+  ci?: string
+  ci_extension?: string
+}
+
 export const auxiliaresService = {
   listarPorExamen(examenId: string) {
     return api.get<ListarAuxiliaresResponse>(
@@ -67,6 +77,13 @@ export const auxiliaresService = {
     return api.post<AsignarAuxiliarResponse>(
       `/examenes/${examenId}/auxiliares`,
       { email: email.trim() },
+    )
+  },
+
+  registrarYAsignar(examenId: string, payload: RegistrarAuxiliarPayload) {
+    return api.post<AsignarAuxiliarResponse>(
+      `/examenes/${examenId}/auxiliares/registrar`,
+      payload,
     )
   },
 

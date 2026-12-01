@@ -105,6 +105,69 @@ export async function sincronizarSubidaAsistencias(idExamen: string, token: stri
 /**
  * Sube las modificaciones del examen guardadas en offline hacia Laravel
  */
+export async function sincronizarSubidaExpulsiones(idExamen: string, token: string): Promise<{
+  total_procesados: number;
+  detalles_errores: Array<{ codigo_sis: string; error: string }>;
+}> {
+  const authToken = obtenerTokenValido(token);
+
+  const pendientes = await db.expulsiones_pendientes
+    .where('id_examen')
+    .equals(idExamen)
+    .filter((item) => !item.sincronizado)
+    .toArray();
+
+  if (pendientes.length === 0) {
+    return { total_procesados: 0, detalles_errores: [] };
+  }
+
+  let procesados = 0;
+  const errores: Array<{ codigo_sis: string; error: string }> = [];
+  const idsEliminar: number[] = [];
+
+  for (const exp of pendientes) {
+    try {
+      await axios.post(
+        apiUrl(`/examenes/${idExamen}/expulsiones`),
+        {
+          id_estudiante: exp.id_estudiante,
+          motivo: exp.motivo,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+            Accept: 'application/json',
+          },
+          timeout: 10000,
+        }
+      );
+      procesados += 1;
+      if (typeof exp.id === 'number') idsEliminar.push(exp.id);
+    } catch (err: any) {
+      const status = err?.response?.status;
+      if (status === 409) {
+        procesados += 1;
+        if (typeof exp.id === 'number') idsEliminar.push(exp.id);
+      } else {
+        errores.push({
+          codigo_sis: exp.codigo_sis,
+          error: err?.response?.data?.message || 'No se pudo sincronizar la expulsión.',
+        });
+      }
+    }
+  }
+
+  if (idsEliminar.length > 0) {
+    await db.expulsiones_pendientes.where('id').anyOf(idsEliminar).delete();
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('asistencia-offline-guardada'));
+  }
+
+  return { total_procesados: procesados, detalles_errores: errores };
+}
+
 export async function sincronizarExamenesModificados(): Promise<{ total_procesados: number }> {
   const pendientes = await db.examenes_modificados
     .filter((item) => !item.sincronizado)
@@ -185,4 +248,5 @@ export async function purgarDatosOffline(): Promise<void> {
   await db.prerrequisitos.clear();
   await db.normas.clear();
   await db.asistencias_pendientes.clear();
+  await db.expulsiones_pendientes.clear();
 }

@@ -153,6 +153,141 @@ class AuxiliarModuloController extends Controller
     }
 
     /**
+     * Registra un estudiante nuevo en el padrón con rol auxiliar y lo vincula directo al examen.
+     * POST /api/examenes/{id_examen}/auxiliares/registrar
+     */
+    public function registrarYAsignarAuxiliar(Request $request, string $idExamen): JsonResponse
+    {
+        $docente = $request->user();
+
+        $examen = Examen::find($idExamen);
+        if (!$examen) {
+            return response()->json([
+                'success'    => false,
+                'message'    => 'Examen no encontrado.',
+                'error_type' => 'EXAMEN_NO_ENCONTRADO',
+            ], 404);
+        }
+
+        if ($docente instanceof Docente && $examen->id_docente !== $docente->id) {
+            return response()->json([
+                'success'    => false,
+                'message'    => 'No tiene permisos para gestionar este examen.',
+                'error_type' => 'ACCESO_DENEGADO',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'codigo_sis'          => ['required', 'string', 'max:20'],
+            'nombre'              => ['required', 'string', 'max:100'],
+            'apellido_paterno'    => ['required', 'string', 'max:100'],
+            'apellido_materno'    => ['nullable', 'string', 'max:100'],
+            'email_institucional' => ['required', 'email', 'max:150'],
+            'ci'                  => ['nullable', 'string', 'max:20'],
+            'ci_extension'        => ['nullable', 'string', 'max:10'],
+        ], [
+            'codigo_sis.required'          => 'El código SIS es obligatorio.',
+            'nombre.required'              => 'El nombre es obligatorio.',
+            'apellido_paterno.required'    => 'El apellido paterno es obligatorio.',
+            'email_institucional.required' => 'El correo institucional es obligatorio.',
+            'email_institucional.email'    => 'El correo institucional no tiene un formato válido.',
+        ]);
+
+        $codigoSis = trim($data['codigo_sis']);
+        $email = trim(strtolower($data['email_institucional']));
+
+        if (Estudiante::where('codigo_sis', $codigoSis)->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Ya existe un estudiante registrado con ese código SIS. Búscalo en la tabla para asignarlo.',
+                'errors'  => ['codigo_sis' => ['Ya existe un estudiante registrado con ese código SIS.']],
+            ], 422);
+        }
+
+        if (Estudiante::where(DB::raw('LOWER(email_institucional)'), $email)->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Ya existe un estudiante registrado con ese correo institucional. Búscalo en la tabla para asignarlo.',
+                'errors'  => ['email_institucional' => ['Ya existe un estudiante registrado con ese correo institucional.']],
+            ], 422);
+        }
+
+        $ahora = Carbon::now('America/La_Paz');
+        $password = Estudiante::generarPasswordPorDefecto(
+            $codigoSis,
+            trim($data['nombre']),
+            trim($data['apellido_paterno']),
+            isset($data['apellido_materno']) ? trim($data['apellido_materno']) : null
+        );
+
+        $resultado = DB::transaction(function () use ($data, $codigoSis, $email, $password, $examen, $ahora) {
+            $estudiante = Estudiante::create([
+                'codigo_sis'          => $codigoSis,
+                'ci'                  => isset($data['ci']) && trim($data['ci']) !== '' ? trim($data['ci']) : null,
+                'ci_extension'        => isset($data['ci_extension']) && trim($data['ci_extension']) !== '' ? trim($data['ci_extension']) : null,
+                'nombre'              => trim($data['nombre']),
+                'apellido_paterno'    => trim($data['apellido_paterno']),
+                'apellido_materno'    => isset($data['apellido_materno']) && trim($data['apellido_materno']) !== '' ? trim($data['apellido_materno']) : null,
+                'email_institucional' => $email,
+                'password'            => $password,
+                'es_auxiliar'         => DB::raw('true'),
+                'activo'              => DB::raw('true'),
+            ]);
+
+            $idAsignacion = (string) Str::uuid();
+            DB::table('examen_auxiliar')->insert([
+                'id'               => $idAsignacion,
+                'id_examen'        => $examen->id,
+                'id_auxiliar'      => $estudiante->id,
+                'estado'           => 'Activo',
+                'fecha_asignacion' => $ahora,
+                'created_at'       => $ahora,
+                'updated_at'       => $ahora,
+            ]);
+
+            $this->redistribuirEstudiantesExamen($examen->id);
+
+            return [
+                'estudiante'   => $estudiante,
+                'idAsignacion' => $idAsignacion,
+            ];
+        });
+
+        /** @var Estudiante $estudianteCreado */
+        $estudianteCreado = $resultado['estudiante'];
+        $idAsignacion = $resultado['idAsignacion'];
+
+        $this->registrarAuditoria($request, 'AUXILIAR_REGISTRADO_Y_ASIGNADO', [
+            'target_type'   => 'examen_auxiliar',
+            'target_id'     => $idAsignacion,
+            'id_examen'     => $examen->id,
+            'id_auxiliar'   => $estudianteCreado->id,
+            'codigo_sis'    => $codigoSis,
+            'email'         => $email,
+        ]);
+
+        return response()->json([
+            'success'    => true,
+            'message'    => 'Estudiante registrado como auxiliar y vinculado al examen exitosamente.',
+            'estudiante' => $estudianteCreado,
+            'asignacion' => [
+                'id'               => $idAsignacion,
+                'id_examen'        => $examen->id,
+                'id_auxiliar'      => $estudianteCreado->id,
+                'estado'           => 'Activo',
+                'fecha_asignacion' => $ahora->toIso8601String(),
+                'auxiliar'         => [
+                    'id'                  => $estudianteCreado->id,
+                    'nombre'              => $estudianteCreado->nombre,
+                    'apellido_paterno'    => $estudianteCreado->apellido_paterno,
+                    'apellido_materno'    => $estudianteCreado->apellido_materno,
+                    'email_institucional' => $estudianteCreado->email_institucional,
+                ],
+            ],
+        ], 201);
+    }
+
+    /**
      * HU19: Docente desactiva (remueve) a un auxiliar del examen sin borrar el registro.
      * DELETE /api/examenes/{id_examen}/auxiliares/{id_auxiliar}
      */

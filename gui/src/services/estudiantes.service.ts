@@ -13,6 +13,7 @@ export interface Estudiante {
   apellido_materno?: string | null
   email_institucional: string
   activo: boolean
+  es_auxiliar?: boolean
   pivot?: {
     estado: EstadoInscripcion
     motivo_estado?: string | null
@@ -128,11 +129,13 @@ interface MutationResponse {
 }
 
 export const estudiantesService = {
-  list(filters: { search?: string; page?: number; perPage?: number } = {}) {
+  list(filters: { search?: string; page?: number; perPage?: number; esAuxiliar?: 'todos' | 'si' | 'no' } = {}) {
     const params = new URLSearchParams()
     if (filters.search) params.set('search', filters.search)
     if (filters.page) params.set('page', String(filters.page))
     if (filters.perPage) params.set('per_page', String(filters.perPage))
+    if (filters.esAuxiliar === 'si') params.set('es_auxiliar', 'true')
+    if (filters.esAuxiliar === 'no') params.set('es_auxiliar', 'false')
     const query = params.toString()
     return api.get<PaginatedResponse<Estudiante>>(
       `/estudiantes${query ? `?${query}` : ''}`,
