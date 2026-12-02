@@ -230,7 +230,29 @@ El entorno del servidor de la UMSS (Apache, PHP 8.2+, PostgreSQL y base de datos
    cd gui
    npm run build
    ```
-3. Verificar que `api/vendor/` esté actualizado (en caso de haber agregado dependencias PHP, ejecutar `composer install --no-dev --optimize-autoloader` antes de subir la carpeta).
+3. Generar la carpeta `api/vendor/` localmente antes de subirla por FTP (dado que el servidor no cuenta con SSH para ejecutar Composer), mediante cualquiera de estas dos alternativas:
+   - **Alternativa A — Usando PHP (XAMPP) + Composer en Windows**:
+     - Instalar PHP 8.2+ (por ejemplo mediante XAMPP) y **Composer**.
+     - En el archivo `php.ini` de XAMPP (`C:\xampp\php\php.ini`), descomentar (quitar el `;` inicial) las extensiones requeridas por Laravel, PhpSpreadsheet, DomPDF y PostgreSQL:
+       - `extension=gd`
+       - `extension=zip`
+       - `extension=pdo_pgsql`
+       - `extension=pgsql`
+       - `extension=fileinfo`
+       - `extension=mbstring`
+       - `extension=openssl`
+       - `extension=curl`
+     - Ejecutar dentro de `api/`:
+       ```bash
+       cd api
+       composer install --no-dev --optimize-autoloader
+       ```
+   - **Alternativa B — Extrayendo `vendor/` desde el contenedor Docker**:
+     - Si Docker se encuentra en ejecución, es posible generar y copiar la carpeta `vendor/` directamente sin configurar XAMPP local:
+       ```bash
+       docker exec -it sciem_api composer install --no-dev --optimize-autoloader
+       docker cp sciem_api:/var/www/vendor ./api/vendor
+       ```
 4. Si corresponde al primer despliegue o existen migraciones nuevas, generar `sci_inicial.sql` desde Docker según la **Sección 6.2** e importarlo en el PostgreSQL del servidor.
 
 ### 8.2. Carga del Backend (`api/` → carpeta `sci_api/` vía FTP)
