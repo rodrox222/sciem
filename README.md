@@ -1,444 +1,279 @@
-#GitHub #TIS
-# Como instalar el repositorio
-Para poder instalar el repositorio se debe hacer lo siguiente
-Tener instalado git.
-[Ir a la pagina de git](https://git-scm.com/install/windows)
+# SCI — Sistema de Control de Ingreso
 
-Una vez teniendo instalado la herramienta de git.
-Deberán ingresar a git bash y moverse en el directorio que lo desean instalar
-Realizar el siguiente comando
+**SCI** (*Sistema de Control de Ingreso de Exámenes Masivos*) es una plataforma web y móvil orientada a gestionar la programación, habilitación, control de ingreso (mediante códigos QR firmados con verificación facial y acceso manual en dos pasos), monitoreo en tiempo real, disciplina (expulsiones e intentos no autorizados), auditoría inmutable y respaldos de exámenes masivos universitarios en la UMSS.
 
-```
-git clone https://github.com/rodrox222/sciem.git 
+---
+
+## 1. Stack Tecnológico y Estructura del Proyecto
+
+- **Backend (`api/`)**: Laravel 11 (PHP `^8.2`), Laravel Sanctum, PostgreSQL 15, `laravel-dompdf` (reportes y actas PDF), `phpspreadsheet` (carga masiva y exportación Excel).
+- **Frontend (`gui/`)**: React 19, TypeScript, Vite 8, Tailwind CSS v4, shadcn/ui, `html5-qrcode`, `qrcode.react`, Dexie (IndexedDB para operación sin conexión).
+- **Aplicación Móvil (`gui/android/`)**: Capacitor Android (`sci.apk`), encargado de empaquetar el cliente compilado con soporte offline para escaneo QR, ingreso manual, monitoreo, expulsiones e intentos no autorizados.
+- **Entorno Local**: Docker Compose (`sciem_db` en `:5432`, `sciem_api` en `:8200`, `sciem_gui` en `:4173`).
+
+```text
+sciem/
+├── api/                     # Backend Laravel 11
+│   ├── app/                 # Controladores, Modelos (UUID), Middleware y Servicios
+│   ├── database/            # Migraciones PostgreSQL (triggers/índices) y Seeders
+│   ├── routes/api.php       # Rutas REST públicas y protegidas por Sanctum + rol
+│   └── .env.example         # Plantilla de variables del backend
+├── gui/                     # Frontend React + Vite + Capacitor Android
+│   ├── src/                 # Páginas, componentes UI, servicios Axios y almacenamiento Dexie
+│   ├── public/              # Recursos públicos (incluye el paquete APK para distribución web)
+│   ├── android/             # Proyecto nativo Android (Capacitor)
+│   └── .env.example         # Plantilla de variables del frontend
+├── docker-compose.yml       # Orquestación local (db, api, gui)
+└── .env.example             # Plantilla de variables PostgreSQL para Docker
 ```
 
-Con eso tendrian el repositorio instalado
-Ya con eso si quieren ingresar directamente desde vscode tendran que hacer lo sigueinte
-```
+---
+
+## 2. Requisitos Previos
+
+1. **Git**: [Descargar Git para Windows](https://git-scm.com/install/windows).
+2. **Docker Desktop**: [Descargar Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/).
+   - En Windows, tras instalar Docker Desktop y reiniciar el equipo, debe habilitarse WSL2 ejecutando en PowerShell (como Administrador):
+     ```powershell
+     wsl --install
+     ```
+   - Iniciar Docker Desktop y verificar que el motor se encuentre activo (*Engine running*).
+3. **Node.js 20+** *(requerido para compilar la carpeta de distribución `gui/dist` y sincronizar Capacitor)*.
+4. **Android Studio (con Android SDK y Java JDK 17+)** *(requerido para compilar la APK `sci.apk`)*:
+   - [Descargar Android Studio](https://developer.android.com/studio).
+   - Es obligatorio **abrir Android Studio al menos una vez** tras su instalación para completar el asistente inicial y descargar el **Android SDK**, **SDK Platform Tools** y **Build Tools**.
+
+---
+
+## 3. Instalación del Repositorio
+
+Clonar el repositorio desde una terminal (Git Bash o PowerShell) y acceder al directorio del proyecto:
+
+```bash
+git clone https://github.com/rodrox222/sciem.git
 cd sciem
 code .
 ```
 
-Esto ejecutara vscode apuntando a este directorio
+---
+
+## 4. Configuración de Variables de Entorno (`.env`)
+
+El sistema **SCI** utiliza **tres archivos `.env`** (excluidos del control de versiones por seguridad). Cada uno debe crearse a partir de su respectiva plantilla `.env.example`:
+
+### 4.1. Raíz del proyecto (`.env`) — PostgreSQL para Docker
+Copiar [`.env.example`](./.env.example) a `.env`:
+
+```bash
+cp .env.example .env
+```
+
+Variables principales:
+- `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`: deben coincidir con los valores configurados en `DB_USERNAME`, `DB_PASSWORD` y `DB_DATABASE` dentro de `api/.env`.
+- `PGDATA`: ruta interna de almacenamiento de datos de PostgreSQL (`/var/lib/postgresql/data/pgdata`).
+
+### 4.2. Backend (`api/.env`)
+Copiar [`api/.env.example`](./api/.env.example) a `api/.env`:
+
+```bash
+cp api/.env.example api/.env
+```
+
+Variables principales:
+- **`APP_NAME=SCI`**, **`APP_TIMEZONE=America/La_Paz`**, **`APP_URL`**: en entorno local `http://localhost:8200`; en producción corresponde al dominio asignado a la API.
+- **`APP_KEY`**: clave de cifrado generada mediante `php artisan key:generate`. También se utiliza para firmar los códigos QR con HMAC-SHA256; si esta clave cambia en producción, los QR emitidos previamente quedan invalidados.
+- **Base de datos PostgreSQL**:
+  - `DB_CONNECTION=pgsql`
+  - `DB_HOST=db` *(en Docker local debe apuntar al servicio `db` definido en `docker-compose.yml`; en producción al host PostgreSQL del servidor)*
+  - `DB_PORT=5432`
+  - `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`, `DB_SSLMODE=prefer`
+- **Almacenamiento / Caché / Sesiones**:
+  - `SESSION_DRIVER=file`, `CACHE_STORE=file`, `QUEUE_CONNECTION=sync` *(configuración recomendada tanto en entorno local como en servidores compartidos sin daemon de colas)*.
+- **Correo SMTP (`MAIL_*`)**:
+  - Driver nativo `smtp` de Laravel (por ejemplo `smtp.gmail.com`, puerto `465`, cifrado `ssl`, con contraseña de aplicación en `MAIL_PASSWORD`).
+
+### 4.3. Frontend (`gui/.env`)
+Copiar [`gui/.env.example`](./gui/.env.example) a `gui/.env`:
+
+```bash
+cp gui/.env.example gui/.env
+```
+
+Variable principal:
+- **`VITE_API_URL`**:
+  - Entorno local: `http://localhost:8200/api`
+  - Producción (servidores UMSS): URL pública de la carpeta backend (por ejemplo `https://dominio-umss.edu.bo/sci_api/public/api`).
+  - **Nota técnica**: Vite incrusta el valor de `VITE_API_URL` en tiempo de compilación; cualquier cambio requiere ejecutar nuevamente `npm run build` (y recompilar la APK si aplica).
 
 ---
-# Como instalar docker
-Debera descargar docker desde su pagina principal o desde la microsoft store
-[Ir a la pagina de docker](https://docs.docker.com/desktop/setup/install/windows-install/)
 
-Despues lo ejecutan y con eso lo tendrian
-Seguido de eso les pedirá que reinicien su maquina.
+## 5. Ejecución en Entorno Local con Docker
 
-Una vez reiniciado deberán ejecutar el siguiente comando
+Con el motor de Docker en ejecución, levantar los servicios desde la raíz `sciem/`:
 
-```
-wsl -install
-```
-
-Ya con todo esto ya deberian tener instalado docker
-Ya despues  solo ejecutan docker
-
----
-# Como hacer correr el proyecto
-
-Una vez en el directorio del proyecto
-
-**/sciem**
-
-Deberan ingresar crear las variables de entorno en el directorio raiz y otro en el directorio /api 
-
-Para el **.env** del directorio raiz deberan copiar lo siguiente
-[Codigo](https://drive.google.com/file/d/1Dtn8kuVBRAUvKBuUnWvXxmglbCGH1EY8/view?usp=drive_link)
-Avisan por dm para darles acceso
-Ahora para el .env  del directorio /api 
-[Codigo](https://drive.google.com/file/d/1zer89_U1Dk8ObLyq9KrwNN06koE6jhoX/view?usp=drive_link)
-
-Una vez copiado ambos deberan ejecutar lo siguiente
-**Ojo deben tener docker corriendo**
-
-```
+```bash
 docker compose up -d --build
 ```
-Con eso ya pueden ir a su puerto local 4173 para ver el proyecto
 
-Ahora para poder crear la base de datos se deben ejecutar el siguiente comando
+Servicios expuestos:
+- **Frontend (Web)**: `http://localhost:4173`
+- **Backend (API)**: `http://localhost:8200/api`
+- **PostgreSQL**: `localhost:5432`
+
+Si el archivo `api/.env` aún no cuenta con `APP_KEY`, generarla dentro del contenedor:
+
+```bash
+docker exec -it sciem_api php artisan key:generate
 ```
+
+Comandos operativos de Docker:
+```bash
+docker compose ps                  # Consultar estado de los contenedores
+docker compose logs -f sciem_api   # Revisar registros de ejecución del backend
+docker compose down                # Detener los contenedores
+```
+
+---
+
+## 6. Base de Datos: Migraciones, Seeders y Generación del SQL Inicial
+
+### 6.1. Creación de esquema y datos base en Docker
+Ejecutar las migraciones (tablas, índices y triggers de PostgreSQL) y los seeders iniciales (Administrador, Docentes, Materias, Aulas, Normas y datos base):
+
+```bash
+# 1. Crear estructura de la base de datos
 docker exec -it sciem_api php artisan migrate
-```
 
-Ahora para poder poblar la base de datos se ejecuta el siguiente comando
-```
+# 2. Poblar catálogos y usuarios iniciales
 docker exec -it sciem_api php artisan db:seed
 ```
 
-Ahora si alguna vez cambias la estructura de la base de datos se realiza el siguiente comando
-```
+Para reiniciar la base de datos local desde cero tras cambios en las migraciones:
+```bash
 docker exec -it sciem_api php artisan migrate:fresh --seed
 ```
 
+### 6.2. Generación del archivo `.sql` inicial desde Docker (para despliegue UMSS)
+Dado que los servidores de la UMSS no disponen de acceso SSH para ejecutar `php artisan migrate`, una vez creada y poblada la base de datos en el contenedor local es posible exportar la base completa (esquema, triggers, secuencias y registros iniciales) en un archivo `.sql` mediante `pg_dump`:
 
-# SCIEM
-Sistema de control de ingreso de examenes masivos(Sciem)
+- **En Git Bash / Linux / macOS**:
+  ```bash
+  docker exec -t sciem_db pg_dump -U postgres -d sciem_db --no-owner --no-privileges > sci_inicial.sql
+  ```
+- **En PowerShell (Windows)** *(se recomienda utilizar `--file` y `docker cp` para evitar que la redirección `>` genere el archivo en codificación UTF-16)*:
+  ```powershell
+  docker exec sciem_db pg_dump -U postgres -d sciem_db --no-owner --no-privileges --file=/tmp/sci_inicial.sql
+  docker cp sciem_db:/tmp/sci_inicial.sql ./sci_inicial.sql
+  ```
 
+*(En caso de haber configurado credenciales distintas en `.env`, sustituir `postgres` y `sciem_db` por los valores de `POSTGRES_USER` y `POSTGRES_DB`).*  
+El archivo `sci_inicial.sql` resultante se importa en la base de datos PostgreSQL del servidor de la UMSS mediante el panel administrativo de base de datos asignado (pgAdmin / phpPgAdmin).
 
-## Módulo de Auditoría (HU3 — Trazabilidad y Auditoría)
+### 6.3. Importación de un respaldo `.sql` existente en Docker
+Para cargar un archivo `.sql` (obtenido por `pg_dump` o desde el módulo de Backups de SCI) en el entorno local:
 
-Implementa RF16, RNF4 y RNF6 del pliego: registro automático e inmutable de operaciones del sistema, con historial consultable y filtrable.
-
-### Migraciones
-
-- `0001_01_01_000002_create_logs_auditoria_table` — tabla base (`user_id`, `accion`, `ip_origen`, `detalles`, `created_at`).
-- `add_auditoria_fields_to_logs_auditoria_table` — agrega `rol_en_el_momento`, `usuario_nombre`, `usuario_email`, `modulo`, `user_agent`, más índices en `created_at`, `rol_en_el_momento`, `accion` y `modulo` para soportar filtrado a gran volumen sin degradar rendimiento.
-- `create_logs_auditoria_immutability_trigger` — crea un trigger de PostgreSQL (`prevent_logs_auditoria_modification`) que rechaza cualquier `UPDATE`/`DELETE` sobre `logs_auditoria`, incluso si se ejecuta fuera de Laravel (SQL directo). Esto garantiza el RNF4 a nivel de base de datos, no solo de aplicación.
-
-**Nota:** `rol_en_el_momento`, `usuario_nombre` y `usuario_email` son snapshots congelados en el momento del evento — no se actualizan si el usuario cambia de rol o se elimina después, por diseño (ver AC6, AC7, AC9, AC11 de la HU).
-
-### Modelo `LogAuditoria`
-
-Bloquea `updating`/`deleting` a nivel de Eloquent (`booted()`) como defensa adicional — la garantía real vive en el trigger de PostgreSQL.
-
-### Trait `Auditable` (`app/Traits/Auditable.php`)
-
-Captura automáticamente `created`/`updated`/`deleted` de cualquier modelo que lo use, registrando quién, qué, cuándo y desde dónde. Excluye siempre `updated_at` (bookkeeping automático de Eloquent) del cálculo de cambios, y cada modelo puede definir `protected array $auditExcept = [...]` para excluir campos propios (ej. `User` excluye `ultimo_acceso` y `password`, para no generar ruido ni exponer hashes en el historial).
-
-**Aplicado actualmente a:** `User`.
-**Pendiente:** aplicar a otros modelos críticos (`Examen`, `Aula`, etc.) según se definan con el equipo.
-
-**Cómo aplicarlo a un modelo nuevo:**
-```php
-use App\Traits\Auditable;
-
-class MiModelo extends Model
-{
-    use Auditable;
-}
-```
-
-### Eventos de autenticación (`AuthController`)
-
-Login exitoso, login fallido y logout se registran manualmente vía `LogAuditoria::create()` dentro de `AuthController` (no mediante eventos `Auth::attempt()`, ya que el login de este proyecto valida credenciales manualmente). Acciones registradas: `LOGIN_EXITOSO`, `LOGIN_FALLIDO`, `LOGOUT`.
-
-### Endpoint de consulta (`AuditoriaController`)
-
-`GET /api/auditoria` — protegido por `auth:sanctum` + `role:Administrador` (mismo middleware que ya protege `/api/users`).
-
-**Filtros disponibles (query params, combinables entre sí):**
-- `usuario_id`
-- `rol` (filtra por `rol_en_el_momento`, no por el rol actual del usuario)
-- `accion`
-- `modulo`
-- `fecha_desde` / `fecha_hasta`
-- `per_page` (default 20)
-
-Respuesta paginada con el formato estándar de Laravel (`data`, `current_page`, `last_page`, `total`, etc.).
-
-### Limitaciones conocidas
-
-- Los registros de auditoría son **permanentemente inmutables**, incluida cualquier data de prueba generada durante el desarrollo — no se pueden "limpiar" registros sueltos. Para reiniciar en desarrollo: `php artisan migrate:fresh --seed`.
-- El alcance de "operación relevante" a auditar automáticamente (más allá de `User`) queda pendiente de definir con el equipo — el trait está listo para aplicarse a otros modelos cuando se confirme el alcance.
-- El AC1 menciona auditar también "consultar un registro crítico" — actualmente solo se cubren `crear`/`editar`/`eliminar`; la auditoría de lecturas críticas requeriría instrumentación manual por endpoint específico, pendiente de definir qué endpoints califican.
-
-## Actualización — Integración de HU3 con el esquema multi-tabla (Admin/Docente/Auxiliar)
-
-Tras la integración de las ramas `nuevaBD`, `HU4-Catalogo-de-aulas`, `auth-security-ui` y `feature/frontend+bd`, el modelo de autenticación cambió de una tabla única `users` a **tablas separadas por rol** (`admin`, `docente`, `auxiliar`), cada una con su propio modelo Eloquent (`Admin`, `Docente`, `Auxiliar`) usando `HasApiTokens` y llaves primarias UUID. Esto requirió adaptar el módulo de auditoría:
-
-### Cambios en `logs_auditoria`
-
-- `user_id` pasó de `bigint` con llave foránea a `users` → a **`uuid` sin llave foránea rígida**, ya que ahora puede apuntar a tres tablas distintas.
-- Se agregó la columna `user_type` (varchar) para completar una **relación polimórfica de Eloquent** (`morphTo()`/`morphMany()`), guardando el nombre completo de la clase (`App\Models\Admin`, `App\Models\Docente`, `App\Models\Auxiliar`).
-- El trigger de inmutabilidad (`prevent_logs_auditoria_modification`) se recreó en una migración nueva, ya que no sobrevivió a la reestructuración del repositorio (movimiento de `sciem/` a la raíz). Sigue bloqueando `UPDATE`/`DELETE` sobre la tabla a nivel de PostgreSQL, sin importar el esquema de actores.
-- `rol_en_el_momento` ahora se llena con el nombre de la clase en minúscula (`admin`, `docente`, `auxiliar`) en vez de un nombre de rol relacional, consistente con cómo `CheckRole` y `AuthController` determinan el rol (`class_basename($user)`).
-
-### Cambios en autenticación
-
-- El login (`AuthController::login`) ahora determina en qué tabla buscar según el `role` recibido (`admin`, `docente`, `auxiliar`).
-- **El Administrador inicia sesión con su CI, no con correo electrónico** (Docente y Auxiliar sí aceptan correo o CI). Esto es una diferencia de negocio real, no un bug.
-- `CheckRole` determina el rol del usuario autenticado a partir de la clase del modelo (`Admin::class` → `'admin'`), no de una relación `role()`.
-
-### Frontend
-
-- `LoginView.tsx`: el campo de identificador cambió de `type="email"` fijo a `type="text"`, con label y placeholder dinámicos según el rol seleccionado — el `type="email"` bloqueaba en el navegador el envío de un CI (formato no válido como email) antes de que el JavaScript de validación (que ya distinguía CI vs. correo) pudiera actuar.
-- `useLogin.ts`: ahora también persiste `user_data` en `localStorage`, no solo el rol y el token.
-- `MainLayout.tsx`: ahora lee `user_role` y `user_data` de `localStorage` y se los pasa al `Navbar` (antes el Navbar siempre mostraba "Docente" por defecto, sin importar quién estuviera logueado).
-- `Navbar.tsx`: agrega la pestaña **"Auditoría"**, visible solo si `rol === 'admin'`, con navegación real (antes las pestañas solo cambiaban un estado visual sin navegar a ninguna parte).
-- Nueva ruta `/dashboard/auditoria`, protegida en `App.tsx` con `<ProtectedRoute allowedRoles={['admin']} />` (el mismo componente que ya protegía `/dashboard`, ahora reutilizado con restricción de rol).
-- `AuditoriaPage.tsx`: reconstruida sobre `MainLayout` (en vez de renderizar su propio `Navbar`), con filtros por usuario, rol, acción, módulo, rango de fechas, y una **búsqueda general** (`search`) sobre nombre/email/IP que ya soportaba el `AuditoriaController` del backend pero no estaba expuesta en el primer frontend de prueba.
-
-## Y listo ya estas listo para programar, AHORA PONTE A CHAMBEAR
- 
-
- # Documentación de Endpoints de la API (SCI)
-
-**Host base:** `http://localhost:8200/api`
-
-**Headers requeridos para todas las peticiones:**
-
-- `Accept`: `application/json`
-- `Content-Type`: `application/json`
-- `Authorization`: `Bearer <token>` (en endpoints protegidos)
+1. **Mediante consola (`psql`)**:
+   ```bash
+   docker exec -i sciem_db psql -U postgres -d sciem_db < ruta/al/backup.sql
+   ```
+   *(Si el archivo proviene del módulo de Backups de SCI y solo incluye sentencias `TRUNCATE`/`INSERT`, es requisito haber ejecutado `php artisan migrate` previamente).*
+2. **Mediante la interfaz web**: iniciar sesión como **Administrador**, acceder a la sección **Respaldos / Backups** y seleccionar **Restaurar** (el sistema genera automáticamente un respaldo `pre_restore` antes de sobrescribir la base de datos y gestiona de forma segura el trigger de `expulsion_vigencias`).
 
 ---
 
-## 2. Módulo de Aulas
+## 7. Compilación del Frontend y de la APK Android (Capacitor)
 
-### Listar Aulas
+El entregable no incluye el archivo `.apk` precompilado por su tamaño; debe generarse localmente a partir de `gui/android/`. La aplicación móvil empaqueta el compilado web (`gui/dist/`), por lo que antes de compilar debe verificarse que `gui/.env` contenga el `VITE_API_URL` correspondiente al entorno de destino (producción UMSS o local).
 
-- **Método:** GET
-- **Dirección:** `http://localhost:8200/api/aulas`
-- **Acceso:** admin, docente, auxiliar
-- **Query Params opcionales:** `search` (búsqueda por nombre o ubicación), `estado`, `per_page` (default: 10)
-- **Descripción:** Retorna la colección de aulas paginadas.
-- **Body:** No aplica.
+```bash
+# 1. Instalar dependencias y compilar el cliente web
+cd gui
+npm install
+npm run build
 
-### Obtener un Aula
-
-- **Método:** GET
-- **Dirección:** `http://localhost:8200/api/aulas/{id}`
-- **Acceso:** admin, docente, auxiliar
-- **Descripción:** Devuelve el detalle del aula cuyo UUID coincide con `{id}`. Retorna 404 si no existe.
-- **Body:** No aplica.
-
-### Crear un Aula
-
-- **Método:** POST
-- **Dirección:** `http://localhost:8200/api/aulas`
-- **Acceso:** admin, docente
-- **Descripción:** Registra una nueva aula en el sistema y crea un registro en el log de auditoría.
-- **Body:**
-
-```json
-{
-  "nombre": "Aula 691B",
-  "ubicacion": "Edificio Nuevo - Piso 2",
-  "estado": "Disponible",
-  "capacidad": 45
-}
+# 2. Sincronizar los archivos compilados con el proyecto Android
+npx cap sync android
 ```
 
-### Actualizar Aula
+### Generación de la APK desde Android Studio o terminal
+1. **Primera ejecución obligatoria**: abrir la carpeta `gui/android` en **Android Studio** al menos una vez (mediante `npx cap open android` o **File → Open → `gui/android`**) y esperar a que finalice la sincronización de Gradle. Este paso descarga dependencias y genera automáticamente el archivo `gui/android/local.properties` con la ruta del Android SDK local.
+2. **Compilar la APK** mediante cualquiera de estas dos opciones:
+   - **Opción A (Android Studio)**: en el menú superior seleccionar **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
+   - **Opción B (Terminal desde `gui/android`)**:
+     ```powershell
+     .\gradlew.bat assembleDebug
+     ```
 
-- **Método:** PUT
-- **Dirección:** `http://localhost:8200/api/aulas/{id}`
-- **Acceso:** admin, docente
-- **Descripción:** Actualiza de forma parcial o total los campos permitidos del aula y registra el cambio en auditoría.
-- **Body:**
+El paquete generado se ubica en:
+`gui/android/app/build/outputs/apk/debug/app-debug.apk`
 
-```json
-{
-  "estado": "Mantenimiento",
-  "capacidad": 50
-}
+Para publicarlo como descarga directa en la plataforma web (`sci.apk`):
+```powershell
+# Desde la raíz sciem/
+Copy-Item -Path "gui\android\app\build\outputs\apk\debug\app-debug.apk" -Destination "gui\public\sci.apk" -Force
+cd gui
+npm run build
 ```
 
-### Eliminar Aula
-
-- **Método:** DELETE
-- **Dirección:** `http://localhost:8200/api/aulas/{id}`
-- **Acceso:** admin, docente
-- **Descripción:** Elimina físicamente el registro del aula si no viola restricciones de llave foránea con exámenes.
-- **Body:** No aplica.
+> **Nota sobre control de versiones**: Si `gui/public/sci.apk` supera el límite de 100 MB de GitHub, mantener `*.apk` en `gui/.gitignore` y transferir el archivo `sci.apk` directamente por FTP al servidor web.
 
 ---
 
-## 3. Módulo de Materias
+## 8. Despliegue en los Servidores de la UMSS (Vía FTP)
 
-### Listar Materias
+El entorno del servidor de la UMSS (Apache, PHP 8.2+, PostgreSQL y base de datos creada) se encuentra preconfigurado y la transferencia de archivos se realiza exclusivamente mediante **FTP**.
 
-- **Método:** GET
-- **Dirección:** `http://localhost:8200/api/materias`
-- **Acceso:** admin, docente, auxiliar
-- **Query Params opcionales:** `search` (filtro por nombre), `per_page`, `all=true` (retorna listado plano sin paginar para selectores del frontend).
-- **Descripción:** Devuelve las materias registradas ordenadas alfabéticamente.
-- **Body:** No aplica.
+### 8.1. Preparación previa al despliegue
+1. Configurar `VITE_API_URL` en `gui/.env` apuntando a la URL pública de la API en producción.
+2. Compilar el frontend (y la APK si se realizaron modificaciones para dispositivos móviles):
+   ```bash
+   cd gui
+   npm run build
+   ```
+3. Verificar que `api/vendor/` esté actualizado (en caso de haber agregado dependencias PHP, ejecutar `composer install --no-dev --optimize-autoloader` antes de subir la carpeta).
+4. Si corresponde al primer despliegue o existen migraciones nuevas, generar `sci_inicial.sql` desde Docker según la **Sección 6.2** e importarlo en el PostgreSQL del servidor.
 
-### Obtener una Materia
+### 8.2. Carga del Backend (`api/` → carpeta `sci_api/` vía FTP)
+- Transferir el contenido de `api/` al directorio del backend en el servidor (por ejemplo `sci_api/`).
+- **Conservar intacto** el archivo `.env` de producción del servidor (verificando únicamente `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`, `APP_KEY`, `APP_TIMEZONE=America/La_Paz`, `CACHE_STORE=file`, `SESSION_DRIVER=file` y `MAIL_*`).
+- Para actualizaciones parciales posteriores, basta con subir únicamente los archivos modificados dentro de `app/`, `routes/`, `database/` o `config/`.
+- Verificar por FTP los permisos de escritura (`775` o `755` según la configuración del servidor) en `sci_api/storage/` (`storage/app/public/`, `storage/app/backups/`, `storage/framework/`, `storage/logs/`) y `sci_api/bootstrap/cache/`.
+- **Consideraciones operativas de hosting sin SSH**:
+  - Las fotografías de estudiantes y verificaciones QR se sirven mediante endpoints autenticados (`/api/estudiante/foto/{id}` y `/api/estudiante/foto-verificacion/{idExamen}/{idEstudiante}`), por lo que no dependen de `php artisan storage:link`.
+  - El respaldo diario automático de PostgreSQL se ejecuta al finalizar la primera petición HTTP de cada jornada (`AppServiceProvider`), sin requerir cron por SSH.
 
-- **Método:** GET
-- **Dirección:** `http://localhost:8200/api/materias/{id}`
-- **Acceso:** admin, docente, auxiliar
-- **Descripción:** Retorna el detalle de la materia junto con el conteo de exámenes asociados (`examenes_count`).
-- **Body:** No aplica.
-
-### Crear Materia
-
-- **Método:** POST
-- **Dirección:** `http://localhost:8200/api/materias`
-- **Acceso:** admin, docente
-- **Descripción:** Crea una nueva materia con validación de nombre único.
-- **Body:**
-
-```json
-{
-  "nombre": "Sistemas de Información I"
-}
-```
-
-### Actualizar Materia
-
-- **Método:** PUT
-- **Dirección:** `http://localhost:8200/api/materias/{id}`
-- **Acceso:** admin, docente
-- **Descripción:** Modifica el nombre de la materia ignorando su propio ID en la validación de duplicados.
-- **Body:**
-
-```json
-{
-  "nombre": "Sistemas de Información II"
-}
-```
-
-### Eliminar Materia
-
-- **Método:** DELETE
-- **Dirección:** `http://localhost:8200/api/materias/{id}`
-- **Acceso:** admin, docente
-- **Descripción:** Elimina la materia. Si tiene exámenes relacionados, la petición se bloquea con código 422 Unprocessable Entity para proteger la integridad referencial.
-- **Body:** No aplica.
+### 8.3. Carga del Frontend (`gui/dist/` → carpeta `public_html/` vía FTP)
+1. Acceder por FTP al directorio público web (por ejemplo `public_html/`).
+2. Eliminar dentro de `assets/` los archivos `.js` y `.css` de compilaciones anteriores para evitar conflictos de caché.
+3. Subir el contenido actualizado de `gui/dist/`:
+   - `index.html` *(reemplazar siempre, dado que referencia los nuevos hashes generados en `assets/`)*
+   - `assets/` *(nuevos paquetes `.js`, `.css` e imágenes)*
+   - `sci.apk` *(cuando exista una nueva compilación móvil)*
+4. Verificar la presencia del archivo `.htaccess` en la raíz pública para habilitar el enrutamiento SPA de React Router sin errores `404` al recargar vistas internas.
 
 ---
 
-## 4. Módulo de Exámenes
+## 9. Pruebas y Verificación de Calidad
 
-### Listar Exámenes
-
-- **Método:** GET
-- **Dirección:** `http://localhost:8200/api/examenes`
-- **Acceso:** admin, docente, auxiliar
-- **Query Params opcionales:** `search`, `estado` (Programado, En proceso, Terminado), `fecha` (YYYY-MM-DD), `per_page`.
-- **Descripción:** Retorna la lista paginada de exámenes con sus relaciones cargadas de forma eficiente (materia, aula, docente y normas asignadas).
-- **Body:** No aplica.
-
-**Probar filtros por Query Params:**
-
-- `http://localhost:8200/api/examenes?estado=Programado`
-- `http://localhost:8200/api/examenes?fecha=2026-10-15`
-- `http://localhost:8200/api/examenes?search=Parcial`
-
-### Obtener un Examen
-
-- **Método:** GET
-- **Dirección:** `http://localhost:8200/api/examenes/{id}`
-- **Acceso:** admin, docente, auxiliar
-- **Descripción:** Obtiene los datos detallados de un examen, incluyendo la información de la materia, aula, docente responsable y la lista completa de normas asociadas.
-- **Body:** No aplica.
-
-### Programar Examen
-
-- **Método:** POST
-- **Dirección:** `http://localhost:8200/api/examenes`
-- **Acceso:** admin, docente
-- **Descripción:** Valida la existencia de las llaves foráneas (`id_materia`, `id_aula`, `id_docente`), valida que `hora_fin` sea posterior a `hora_ini`, registra el examen y genera auditoría.
-- **Body:**
-
-```json
-{
-  "nombre": "Primer Parcial - Grupo 1",
-  "id_materia": "a2bf1109-3fc5-404b-8df6-06a52ab343c7",
-  "estado": "Programado",
-  "fecha": "2026-10-15",
-  "hora_ini": "08:15",
-  "hora_fin": "10:15",
-  "id_aula": "a2be0ff1-b00f-4e10-b19d-60dc807c8c61",
-  "id_docente": "9ff5a50f-1eb1-46fc-a651-9a39983f47d9"
-}
-```
-
-### Actualizar Examen
-
-- **Método:** PUT
-- **Dirección:** `http://localhost:8200/api/examenes/{id}`
-- **Acceso:** admin, docente
-- **Descripción:** Actualiza los campos especificados del examen (ej. cambiar estado a En proceso o reprogramar fechas/horas).
-- **Body:**
-
-```json
-{
-  "estado": "En proceso",
-  "hora_fin": "10:30"
-}
-```
-
-### Eliminar Examen
-
-- **Método:** DELETE
-- **Dirección:** `http://localhost:8200/api/examenes/{id}`
-- **Acceso:** admin, docente
-- **Descripción:** Elimina el examen. Gracias al constraint cascade en la tabla pivote, se limpian automáticamente sus asignaciones de normas en `examen_norma`.
-- **Body:** No aplica.
+- **Pruebas del Backend (Laravel / PHPUnit)**:
+  ```bash
+  docker exec -it sciem_api php artisan test
+  ```
+- **Verificación de tipos, compilación y lint del Frontend**:
+  ```bash
+  cd gui
+  npm run build
+  npm run lint
+  ```
 
 ---
 
-## 5. Módulo de Normas y Asignaciones
+## 10. Solución de Problemas Frecuentes
 
-### Listar Normas
-
-- **Método:** GET
-- **Dirección:** `http://localhost:8200/api/normas`
-- **Acceso:** admin, docente, auxiliar
-- **Query Params opcionales:** `tipo` (General o Particular), `search`, `all=true`.
-- **Descripción:** Obtiene las normas disponibles en el sistema con orden descendente por fecha de registro o alfabético.
-- **Body:** No aplica.
-
-### Obtener una Norma
-
-- **Método:** GET
-- **Dirección:** `http://localhost:8200/api/normas/{id}`
-- **Acceso:** admin, docente, auxiliar
-- **Descripción:** Retorna el detalle de una norma específica.
-- **Body:** No aplica.
-
-### Crear Norma
-
-- **Método:** POST
-- **Dirección:** `http://localhost:8200/api/normas`
-- **Acceso:** admin, docente
-- **Descripción:** Crea una nueva regla de conducta para exámenes. Restricción: los docentes únicamente pueden crear normas de tipo Particular; los administradores pueden crear General o Particular.
-- **Body:**
-
-```json
-{
-  "titulo": "Dispositivos electrónicos prohibidos",
-  "descripcion": "Queda prohibido el uso de relojes inteligentes y celulares durante el examen.",
-  "tipo": "Particular"
-}
-```
-
-### Actualizar Norma
-
-- **Método:** PUT
-- **Dirección:** `http://localhost:8200/api/normas/{id}`
-- **Acceso:** admin, docente
-- **Descripción:** Actualiza los datos de la norma. Si un docente intenta modificar una norma de tipo General, el endpoint devuelve un error 403 Forbidden.
-- **Body:**
-
-```json
-{
-  "titulo": "Dispositivos electrónicos y audífonos prohibidos",
-  "descripcion": "Queda estrictamente prohibido el uso de auriculares, relojes inteligentes y celulares."
-}
-```
-
-### Eliminar Norma
-
-- **Método:** DELETE
-- **Dirección:** `http://localhost:8200/api/normas/{id}`
-- **Acceso:** admin, docente
-- **Descripción:** Elimina la norma de la base de datos. Los docentes tienen denegada la eliminación si la norma es de tipo General (403 Forbidden).
-- **Body:** No aplica.
-
-### Asignar / Sincronizar Normas a un Examen
-
-- **Método:** POST
-- **Dirección:** `http://localhost:8200/api/examenes/{id}/normas`
-- **Acceso:** admin, docente
-- **Descripción:** Utiliza el método `sync()` de Eloquent sobre la tabla intermedia `examen_norma`. Recibe un arreglo de UUIDs de normas; asocia las nuevas normas enviadas y desvincula las que no estén presentes en el payload.
-- **Body:**
-
-```json
-{
-  "normas": [
-    "550e8400-e29b-41d4-a716-446655440000",
-    "7c9e6679-7425-40de-944b-e07fc1f90ae7"
-  ]
-}
-```
+| Problema | Causa / Solución |
+|---|---|
+| Error de conexión a BD en Docker (`could not translate host name`) | Verificar que `DB_HOST=db` en `api/.env` y que `POSTGRES_*` en `.env` raíz coincida con `DB_*` en `api/.env`. |
+| El frontend en producción muestra una versión desactualizada | Reemplazar tanto `assets/` como `index.html` en el servidor y recargar el navegador limpiando caché (`Ctrl + F5`). |
+| La APK mantiene una versión previa del cliente web | Ejecutar en orden: `npm run build` → `npx cap sync android` → `.\gradlew.bat assembleDebug` y reinstalar el APK generado. |
+| Error `403` o `422` al escanear QR o registrar expulsiones | Confirmar que la evaluación esté dentro de su rango horario (`fecha`, `hora_ini`–`hora_fin` en zona `America/La_Paz`) y que el auxiliar esté asignado al examen. |
+| `git push` rechazado por archivo superior a 100 MB (`sci.apk`) | Remover el seguimiento con `git rm --cached gui/public/sci.apk`, mantener `*.apk` en `gui/.gitignore` y subir el APK por FTP. |
