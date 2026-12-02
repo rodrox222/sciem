@@ -117,14 +117,17 @@ class HabilitacionExamenController extends Controller
             'fecha_ajuste_manual'       => $pivoteAnterior->fecha_ajuste_manual,
         ];
 
-        $examen->estudiantes()->updateExistingPivot($estudianteId, [
-            'estado'                    => $estado,
-            'motivo_estado'             => $motivo,
-            'ajuste_manual'             => DB::raw('true'),
-            'modificado_por_docente_id' => $docenteId,
-            'fecha_ajuste_manual'       => now(),
-            'updated_at'                => now(),
-        ]);
+        DB::table('estudiante_examen')
+            ->where('id_examen', $examenId)
+            ->where('id_estudiante', $estudianteId)
+            ->update([
+                'estado'                    => $estado,
+                'motivo_estado'             => $motivo,
+                'ajuste_manual'             => DB::raw('true'),
+                'modificado_por_docente_id' => $docenteId,
+                'fecha_ajuste_manual'       => now(),
+                'updated_at'                => now(),
+            ]);
 
         $rol = match ($user ? get_class($user) : null) {
             Admin::class    => 'admin',

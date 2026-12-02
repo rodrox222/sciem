@@ -81,15 +81,26 @@ class PrerrequisitoController extends Controller
             ? filter_var($registroPrevio->cumplido, FILTER_VALIDATE_BOOLEAN)
             : false;
 
-        DB::transaction(function () use ($prerrequisito, $estudianteId, $cumplido, $docenteId, $cumplidoAnterior, $request) {
-            $prerrequisito->estudiantes()->syncWithoutDetaching([
-                $estudianteId => [
-                    'cumplido'                => $cumplido ? DB::raw('true') : DB::raw('false'),
-                    'fecha_cumplimiento'      => $cumplido ? now() : null,
-                    'revisado_por_docente_id' => $docenteId,
-                    'updated_at'              => now(),
-                ],
-            ]);
+        DB::transaction(function () use ($prerrequisito, $prerrequisitoId, $estudianteId, $cumplido, $docenteId, $cumplidoAnterior, $registroPrevio, $request) {
+            $datosPivote = [
+                'cumplido'                => DB::raw($cumplido ? 'true' : 'false'),
+                'fecha_cumplimiento'      => $cumplido ? now() : null,
+                'revisado_por_docente_id' => $docenteId,
+                'updated_at'              => now(),
+            ];
+
+            if ($registroPrevio) {
+                DB::table('estudiante_prerrequisito')
+                    ->where('id_prerrequisito', $prerrequisitoId)
+                    ->where('id_estudiante', $estudianteId)
+                    ->update($datosPivote);
+            } else {
+                DB::table('estudiante_prerrequisito')->insert(array_merge($datosPivote, [
+                    'id_prerrequisito' => $prerrequisitoId,
+                    'id_estudiante'    => $estudianteId,
+                    'created_at'       => now(),
+                ]));
+            }
 
             // Comprobar si el estudiante ya cumplió TODOS los prerrequisitos de este examen
             $totalReqs = PrerrequisitoExamen::where('id_examen', $prerrequisito->id_examen)->count();

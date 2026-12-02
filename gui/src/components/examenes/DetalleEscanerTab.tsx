@@ -22,7 +22,11 @@ import {
   type EstudianteValidado,
   type ResultadoValidacionAcceso,
 } from '@/components/examenes/ResultadoValidacionDialog'
-import { registrarSuplantacionOffline } from '@/db/offlineStorage'
+import {
+  db,
+  obtenerEstudiantesOffline,
+  registrarSuplantacionOffline,
+} from '@/db/offlineStorage'
 import { api, ApiError } from '@/services/api'
 import { apiUrl } from '@/services/apiUrl'
 import {
@@ -321,28 +325,116 @@ export function DetalleEscanerTab({ exam }: { exam: Examen }) {
 
   const token = localStorage.getItem('auth_token') ?? localStorage.getItem('token') ?? ''
 
-  // Cargar estudiantes que ya ingresaron
+  // Cargar estudiantes que ya ingresaron (con respaldo offline en Dexie)
+  const cargarAsistenciasLocales = useCallback(async () => {
+    const [estudiantesLocales, pendientesPermitidos] = await Promise.all([
+      obtenerEstudiantesOffline(exam.id),
+      db.asistencias_pendientes
+        .where('id_examen')
+        .equals(exam.id)
+        .filter((a) => a.resultado === 'PERMITIDO')
+        .toArray(),
+    ])
+
+    const porSis = new Map(estudiantesLocales.map((e) => [e.codigo_sis, e]))
+    const lista: AsistenciaItem[] = []
+    const vistos = new Set<string>()
+
+    for (const p of pendientesPermitidos) {
+      if (vistos.has(p.codigo_sis)) continue
+      vistos.add(p.codigo_sis)
+      const est = porSis.get(p.codigo_sis)
+      const fechaObj = new Date(p.fecha_ingreso)
+      lista.push({
+        id: `offline-asist-${p.id ?? p.codigo_sis}`,
+        estudiante_id: est?.id_estudiante ?? p.id_estudiante ?? p.codigo_sis,
+        nombre_completo: est
+          ? [est.nombre, est.apellido_paterno, est.apellido_materno].filter(Boolean).join(' ')
+          : `SIS ${p.codigo_sis}`,
+        codigo_sis: p.codigo_sis,
+        ci: est?.ci ?? null,
+        hora_ingreso: Number.isNaN(fechaObj.getTime())
+          ? ''
+          : fechaObj.toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' }),
+        fecha_ingreso: p.fecha_ingreso,
+        metodo: 'QR',
+      })
+    }
+
+    for (const est of estudiantesLocales) {
+      if (!est.ya_ingreso || vistos.has(est.codigo_sis)) continue
+      vistos.add(est.codigo_sis)
+      const fechaIso = est.fecha_ingreso_previo || ''
+      const fechaObj = fechaIso ? new Date(fechaIso) : null
+      lista.push({
+        id: `offline-est-${est.id_estudiante}`,
+        estudiante_id: est.id_estudiante,
+        nombre_completo: [est.nombre, est.apellido_paterno, est.apellido_materno]
+          .filter(Boolean)
+          .join(' '),
+        codigo_sis: est.codigo_sis,
+        ci: est.ci ?? null,
+        hora_ingreso:
+          fechaObj && !Number.isNaN(fechaObj.getTime())
+            ? fechaObj.toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })
+            : '',
+        fecha_ingreso: fechaIso,
+        metodo: 'QR',
+      })
+    }
+
+    setAsistencias(lista)
+  }, [exam.id])
+
   const loadAsistencias = useCallback(async () => {
     setLoadingAsistencias(true)
     try {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        await cargarAsistenciasLocales()
+        return
+      }
       const res = await api.get<{ total_ingresados: number; asistencias: AsistenciaItem[] }>(
         `/examenes/${exam.id}/asistencias`
       )
       setAsistencias(res.asistencias || [])
     } catch {
-      // Fallo silencioso si está offline
+      await cargarAsistenciasLocales().catch(() => {})
     } finally {
       setLoadingAsistencias(false)
     }
-  }, [exam.id])
+  }, [exam.id, cargarAsistenciasLocales])
 
-  // Cargar padrón del examen para la búsqueda de ingreso manual
+  // Cargar padrón del examen para la búsqueda de ingreso manual (con respaldo offline)
   const loadRoster = useCallback(async () => {
+    const cargarRosterLocal = async () => {
+      const locales = await obtenerEstudiantesOffline(exam.id)
+      const mapeados: EstudianteRosterExtendido[] = locales.map((est) => ({
+        id: est.id_estudiante,
+        codigo_sis: est.codigo_sis,
+        ci: est.ci ?? null,
+        ci_extension: est.ci_extension ?? null,
+        nombre_completo: [est.nombre, est.apellido_paterno, est.apellido_materno]
+          .filter(Boolean)
+          .join(' '),
+        email_institucional: `${est.codigo_sis}@est.umss.edu`,
+        estado: (est.estado_habilitacion === 'Inhabilitado' ? 'Inhabilitado' : 'Habilitado'),
+        motivo_estado: est.motivo_inhabilitacion ?? null,
+        ajuste_manual: false,
+        fecha_ajuste_manual: null,
+        foto_perfil_url: est.foto_perfil_url ?? null,
+      }))
+      setRoster(mapeados)
+    }
+
     try {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        await cargarRosterLocal()
+        return
+      }
       const res = await estudiantesService.listByExam(exam.id)
       setRoster((res.estudiantes || []) as EstudianteRosterExtendido[])
     } catch {
-      // Fallo silencioso si está offline
+      await cargarRosterLocal().catch(() => {})
     }
   }, [exam.id])
 
@@ -624,20 +716,52 @@ export function DetalleEscanerTab({ exam }: { exam: Examen }) {
             )
           }
         } else {
-          const response = await api.post<VerificationResponse>(
-            `/examenes/${exam.id}/registro-manual`,
-            {
-              id_estudiante: pendingConfirm.estudiante.id,
-              motivo: 'Autorizado manualmente desde panel',
+          try {
+            const response = await api.post<VerificationResponse>(
+              `/examenes/${exam.id}/registro-manual`,
+              {
+                id_estudiante: pendingConfirm.estudiante.id,
+                motivo: 'Autorizado manualmente desde panel',
+              }
+            )
+            setValidationResult({
+              estado: 'autorizado',
+              estudiante: pendingConfirm.estudiante,
+              horaIngreso: response.detalles?.hora_ingreso || new Date().toLocaleTimeString(),
+            })
+            setSearchQuery('')
+            void loadAsistencias()
+          } catch (error) {
+            if (error instanceof ApiError && error.status >= 400) {
+              setValidationResult(mapVerificationError(error))
+            } else {
+              const resOffline = await procesarIngresoEscaneado(
+                pendingConfirm.estudiante.codigoSis || '',
+                exam.id,
+                token,
+                undefined,
+                false
+              )
+              if (resOffline.success) {
+                setValidationResult({
+                  estado: 'autorizado',
+                  estudiante: pendingConfirm.estudiante,
+                  horaIngreso: resOffline.detalles?.hora_ingreso || new Date().toLocaleTimeString(),
+                })
+                setSearchQuery('')
+                void loadAsistencias()
+              } else {
+                setValidationResult(
+                  mapOfflineResultToDialog({
+                    codigo: resOffline.codigo || resOffline.detalles?.codigo,
+                    mensaje: resOffline.mensaje,
+                    estudiante: resOffline.estudiante,
+                    detalles: resOffline.detalles,
+                  })
+                )
+              }
             }
-          )
-          setValidationResult({
-            estado: 'autorizado',
-            estudiante: pendingConfirm.estudiante,
-            horaIngreso: response.detalles?.hora_ingreso || new Date().toLocaleTimeString(),
-          })
-          setSearchQuery('')
-          void loadAsistencias()
+          }
         }
       }
       setPendingConfirm(null)
